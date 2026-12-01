@@ -1,9 +1,10 @@
+import re
 from pathlib import Path
 
 import pytest
 
 from testcontainers.core.container import DockerContainer
-from testcontainers.core.wait_strategies import LogMessageWaitStrategy
+from testcontainers.core.wait_strategies import ExecWaitStrategy, LogMessageWaitStrategy
 
 
 class TestRealDockerIntegration:
@@ -25,6 +26,41 @@ class TestRealDockerIntegration:
         with pytest.raises(TimeoutError):
             with DockerContainer("alpine:latest").with_command("sleep 10").waiting_for(strategy):
                 pass  # Should not reach here
+
+    @pytest.mark.parametrize(
+        "command,expected_exit_code",
+        [
+            ("test -d /tmp", 0),
+            (["test", "-d", "/tmp"], 0),
+            ("test 'one two' = 'one two'", 0),
+            (["test", "one two", "=", "one two"], 0),
+            ("sh -c 'exit 7'", 7),
+        ],
+    )
+    def test_exec_wait_strategy_with_real_container(self, command, expected_exit_code):
+        strategy = ExecWaitStrategy(command, expected_exit_code).with_startup_timeout(2).with_poll_interval(0.1)
+
+        with DockerContainer("alpine:latest").with_command("sleep 30").waiting_for(strategy) as container:
+            assert container.exec(command).exit_code == expected_exit_code
+
+    def test_exec_wait_strategy_retries_string_command(self):
+        strategy = ExecWaitStrategy("test -f /tmp/ready").with_startup_timeout(5).with_poll_interval(0.1)
+
+        with (
+            DockerContainer("alpine:latest")
+            .with_command(["sh", "-c", "sleep 1; touch /tmp/ready; sleep 30"])
+            .waiting_for(strategy)
+        ) as container:
+            assert container.exec(["test", "-f", "/tmp/ready"]).exit_code == 0
+
+    def test_exec_wait_strategy_does_not_implicitly_use_shell(self):
+        command = "test $HOME = /root"
+        strategy = ExecWaitStrategy(command).with_startup_timeout(1).with_poll_interval(0.1)
+
+        with DockerContainer("alpine:latest").with_command("sleep 30") as container:
+            assert container.exec(["sh", "-c", command]).exit_code == 0
+            with pytest.raises(TimeoutError, match=re.escape(f"Command: {command}.")):
+                strategy.wait_until_ready(container)
 
 
 class TestDockerComposeIntegration:
