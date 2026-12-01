@@ -800,6 +800,9 @@ class ExecWaitStrategy(WaitStrategy):
         command: Command to execute (list of strings or single string)
         expected_exit_code: Expected exit code for success (default: 0)
 
+    String commands follow Docker's argument parsing, without an implicit shell.
+    To use shell expansion or operators, invoke a shell explicitly.
+
     Example:
         # Wait for Postgres readiness
         strategy = ExecWaitStrategy(
@@ -820,7 +823,7 @@ class ExecWaitStrategy(WaitStrategy):
         expected_exit_code: int = 0,
     ) -> None:
         super().__init__()
-        self._command = command if isinstance(command, list) else [command]
+        self._command = command
         self._expected_exit_code = expected_exit_code
 
     def wait_until_ready(self, container: WaitStrategyTarget) -> None:
@@ -848,7 +851,7 @@ class ExecWaitStrategy(WaitStrategy):
         while True:
             duration = time.time() - start_time
             if duration > self._startup_timeout:
-                command_str = " ".join(self._command)
+                command_str = self._command if isinstance(self._command, str) else " ".join(self._command)
                 raise TimeoutError(
                     f"Command execution did not succeed within {self._startup_timeout:.3f} seconds. "
                     f"Command: {command_str}. "
