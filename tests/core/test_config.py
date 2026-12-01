@@ -27,6 +27,25 @@ def test_read_tc_properties(monkeypatch: pytest.MonkeyPatch) -> None:
         assert config.tc_properties == {"tc.host": "some_value"}
 
 
+def test_read_tc_properties_java_escapes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    The properties file is also written by Java tooling (e.g. Testcontainers Desktop),
+    which escapes ``:`` and ``=`` with a backslash.
+    """
+    with tempfile.TemporaryDirectory() as tmpdirname:
+        file = f"{tmpdirname}/{TC_FILE}"
+        with open(file, "w") as f:
+            f.write("#Modified by Testcontainers Desktop\n")
+            f.write("# commented.out=value\n")
+            f.write("tc.host=tcp\\://127.0.0.1\\:42319\n")
+            f.write("some.key=a\\=b=c\n")
+
+        monkeypatch.setattr("testcontainers.core.config.TC_GLOBAL", file)
+
+        config = TCC()
+        assert config.tc_properties == {"tc.host": "tcp://127.0.0.1:42319", "some.key": "a=b=c"}
+
+
 def test_hub_image_name_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     Ensure that the hub_image_name_prefix configuration variable can be read from the environment
