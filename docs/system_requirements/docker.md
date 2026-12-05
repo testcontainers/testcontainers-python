@@ -34,9 +34,11 @@ export DOCKER_HOST="unix:///run/podman/podman.sock"
 
 **macOS:**
 
+{% raw %}
 ```bash
 export DOCKER_HOST="unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}')"
 ```
+{% endraw %}
 
 You can also persist this in `~/.testcontainers.properties` as `docker.host=...`, or use a Docker context (`docker context use my-podman`).
 
