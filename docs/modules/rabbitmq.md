@@ -11,10 +11,12 @@ The Testcontainers module for RabbitMQ.
 Please run the following command to add the RabbitMQ module to your python dependencies:
 
 ```bash
-pip install testcontainers[rabbitmq] pika
+pip install "testcontainers[rabbitmq]"
 ```
 
 ## Usage example
+
+The example publishes a JSON message to a direct exchange, reads it from a bound queue, and acknowledges it.
 
 <!--codeinclude-->
 
