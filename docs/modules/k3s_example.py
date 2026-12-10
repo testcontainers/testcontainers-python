@@ -5,13 +5,13 @@ import yaml
 from kubernetes import client, config
 from kubernetes.client.rest import ApiException
 
-from testcontainers.community.k3s import K3sContainer
+from testcontainers.community.k3s import K3SContainer
 
 
 def basic_example():
-    with K3sContainer() as k3s:
+    with K3SContainer() as k3s:
         # Get kubeconfig
-        kubeconfig = k3s.get_kubeconfig()
+        kubeconfig = k3s.config_yaml()
 
         # Load kubeconfig
         config.load_kube_config_from_dict(yaml.safe_load(kubeconfig))
