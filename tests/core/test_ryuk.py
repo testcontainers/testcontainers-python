@@ -1,7 +1,10 @@
+
 import os
 import subprocess
 import sys
 from contextlib import suppress
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from time import perf_counter, sleep
 
 import docker
@@ -130,3 +133,35 @@ def test_reaper_removes_session_containers_after_interpreter_exit():
     finally:
         with suppress(NotFound):
             docker_client.containers.get(container_id).remove(force=True)
+
+@pytest.mark.skipif(
+    is_mac(),
+    reason="Ryuk container reaping is unreliable on Docker Desktop for macOS due to VM-based container lifecycle handling",
+)
+@pytest.mark.inside_docker_check            
+def test_ryuk_is_created_once_when_containers_start_concurrently(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(Reaper, "_instance", None)
+    created: list[Reaper] = []
+
+    def slow_create_instance(cls: type[Reaper]) -> Reaper:
+        # Starting Ryuk takes seconds, which is the window the other threads race through.
+        sleep(0.2)
+        instance = Reaper()
+        created.append(instance)
+        Reaper._instance = instance
+        return instance
+
+    monkeypatch.setattr(Reaper, "_create_instance", classmethod(slow_create_instance))
+
+    workers = 8
+    barrier = Barrier(workers)
+
+    def get_instance(_: int) -> Reaper:
+        barrier.wait()
+        return Reaper.get_instance()
+
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        instances = list(executor.map(get_instance, range(workers)))
+
+    assert len(created) == 1
+    assert all(instance is created[0] for instance in instances)
