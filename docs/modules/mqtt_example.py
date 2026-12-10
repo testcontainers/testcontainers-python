@@ -1,50 +1,43 @@
-import time
+from queue import Queue
+from threading import Event
 
 import paho.mqtt.client as mqtt
 
-from testcontainers.community.mqtt import MqttContainer
+from testcontainers.community.mqtt import MosquittoContainer
 
 
 def basic_example():
-    with MqttContainer() as mqtt_container:
-        # Get connection parameters
-        host = mqtt_container.get_container_host_ip()
-        port = mqtt_container.get_exposed_port(mqtt_container.port)
+    topic = "test/topic"
+    message = "Hello, MQTT!"
+    subscribed = Event()
+    received = Queue()
 
-        # Create MQTT client
-        client = mqtt.Client()
+    def on_connect(client, userdata, flags, reason_code, properties):
+        if not reason_code.is_failure:
+            client.subscribe(topic, qos=1)
 
-        # Define callback functions
-        def on_connect(client, userdata, flags, rc):
-            print(f"Connected with result code {rc}")
-            # Subscribe to topics
-            client.subscribe("test/topic")
+    def on_subscribe(client, userdata, mid, reason_codes, properties):
+        if all(not code.is_failure for code in reason_codes):
+            subscribed.set()
 
-        def on_message(client, userdata, msg):
-            print(f"Received message on topic {msg.topic}: {msg.payload.decode()}")
+    def on_message(client, userdata, msg):
+        received.put(msg.payload.decode())
 
-        # Set callbacks
+    with MosquittoContainer() as broker:
+        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
         client.on_connect = on_connect
+        client.on_subscribe = on_subscribe
         client.on_message = on_message
-
-        # Connect to broker
-        client.connect(host, port)
+        client.connect(broker.get_container_host_ip(), broker.get_exposed_port(broker.MQTT_PORT))
         client.loop_start()
-
-        # Publish test messages
-        test_messages = ["Hello MQTT!", "This is a test message", "MQTT is working!"]
-
-        for msg in test_messages:
-            client.publish("test/topic", msg)
-            print(f"Published message: {msg}")
-            time.sleep(1)  # Wait a bit between messages
-
-        # Wait for messages to be processed
-        time.sleep(2)
-
-        # Clean up
-        client.loop_stop()
-        client.disconnect()
+        try:
+            if not subscribed.wait(timeout=5):
+                raise TimeoutError(f"Could not subscribe to {topic}")
+            client.publish(topic, message, qos=1)
+            print(f"Received on {topic}: {received.get(timeout=5)}")
+        finally:
+            client.disconnect()
+            client.loop_stop()
 
 
 if __name__ == "__main__":
