@@ -88,6 +88,27 @@ with DockerCompose("path/to/compose/directory") as compose:
     compose.wait_for("http://localhost:8080/health")
 ```
 
+To wait for a log message during startup, pass a strategy keyed by the service
+name from your Compose file:
+
+```python
+from testcontainers.compose import DockerCompose
+from testcontainers.core.wait_strategies import LogMessageWaitStrategy
+
+compose = DockerCompose("path/to/compose/directory").waiting_for({
+    "demo": LogMessageWaitStrategy("Ready to accept connections"),
+})
+
+with compose:
+    # The demo service has written its readiness message.
+    pass
+```
+
+If you still use the deprecated `wait_for_logs()` helper, pass an individual
+service container from `compose.get_container("demo")` while the project is
+running. `compose.get_logs()` returns text for inspection, while wait strategies
+operate on service containers.
+
 ## Example with Multiple Services
 
 Here's a complete example using multiple services:
