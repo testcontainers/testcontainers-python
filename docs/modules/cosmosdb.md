@@ -11,7 +11,7 @@ The Testcontainers module for Azure Cosmos DB.
 Please run the following command to add the CosmosDB module to your python dependencies:
 
 ```bash
-pip install testcontainers[cosmosdb] pymongo azure-cosmos
+pip install 'testcontainers[cosmosdb]'
 ```
 
 ## Usage example
@@ -35,9 +35,23 @@ pip install testcontainers[cosmosdb] pymongo azure-cosmos
 
 ## Configuration
 
-The CosmosDB container can be configured with the following parameters:
+The NoSQL emulator container accepts these options:
 
-- `port`: Port to expose (default: 8081)
-- `version`: CosmosDB Emulator version to use (default: "latest")
-- `ssl_verify`: Whether to verify SSL certificates (default: False)
-- `emulator_key`: Emulator key for authentication (default: "C2y6yDjf5/R+ob0N8A7Cgv30VRDJIWEHLM+4QDU5DE2nQ9nDuVTqobD4b8mGGyPMbIZnqyMsEcaGQy67XIw/Jw==")
+- `image`: Emulator image. Defaults to `mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:latest`.
+- `bind_ports`: Bind the emulator ports to the same ports on the Docker host. Defaults to
+  `True`. Set it to `False` to let Docker assign host ports.
+- `partition_count`: Partition count for the emulator.
+- `enable_data_persistence`: Enable emulator data persistence. Defaults to `False`.
+- `key`: Authentication key. Defaults to the standard emulator key.
+
+## Emulator image compatibility
+
+`CosmosDBNoSQLEndpointContainer` supports the standard emulator image. Its startup
+checks expect the HTTPS Data Explorer endpoint on the NoSQL port and read the
+emulator certificate from the standard image's file layout.
+
+The Linux vNext emulator uses HTTP by default and serves Data Explorer on a
+separate port. Passing a vNext image through `image=` or
+`AZURE_COSMOS_EMULATOR_IMAGE` is unsupported by this wrapper. For vNext
+integration tests, follow the [Microsoft vNext emulator guide](https://learn.microsoft.com/en-us/azure/cosmos-db/emulator-linux)
+to start the image and connect directly with your SDK.
