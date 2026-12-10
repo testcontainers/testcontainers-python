@@ -16,6 +16,8 @@ pip install testcontainers[registry]
 
 ## Usage example
 
+This example uses a local Docker daemon to build and push an image to the test registry.
+
 <!--codeinclude-->
 
 [Creating a Registry container](registry_example.py)
