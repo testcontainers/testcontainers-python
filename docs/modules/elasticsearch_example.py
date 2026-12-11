@@ -3,11 +3,11 @@ from datetime import datetime
 
 from elasticsearch import Elasticsearch
 
-from testcontainers.community.elasticsearch import ElasticsearchContainer
+from testcontainers.community.elasticsearch import ElasticSearchContainer
 
 
 def basic_example():
-    with ElasticsearchContainer() as elasticsearch:
+    with ElasticSearchContainer("elasticsearch:8.12.2") as elasticsearch:
         # Get connection parameters
         host = elasticsearch.get_container_host_ip()
         port = elasticsearch.get_exposed_port(elasticsearch.port)
