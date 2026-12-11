@@ -49,3 +49,13 @@ DockerCompose(".", docker_command_path="podman")
 ```
 
 Note that Podman does not support host port ranges (`published: "5000-5999"`) in compose files.
+
+## Kiri
+
+In order to run testcontainers against [Kiri](https://runkiri.com), the env var below should be set.
+
+**macOS:**
+
+```bash
+export DOCKER_HOST="unix://${HOME}/.kiri/run/docker.sock"
+```
