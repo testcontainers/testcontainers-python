@@ -4,6 +4,7 @@ import io
 import pathlib
 import sys
 import tarfile
+import time
 from dataclasses import dataclass
 from os import PathLike
 from socket import socket
@@ -22,7 +23,7 @@ from typing_extensions import Self, assert_never
 from testcontainers.core.config import ConnectionMode
 from testcontainers.core.config import testcontainers_config as c
 from testcontainers.core.docker_client import DockerClient
-from testcontainers.core.exceptions import ContainerConnectException, ContainerStartException
+from testcontainers.core.exceptions import ContainerConnectException, ContainerStartException, PortMappingUnavailable
 from testcontainers.core.inspect import ContainerInspectInfo
 from testcontainers.core.labels import LABEL_SESSION_ID, SESSION_ID
 from testcontainers.core.network import Network
@@ -329,8 +330,21 @@ class DockerContainer:
     def get_exposed_port(self, port: int) -> int:
         from testcontainers.core.wait_strategies import ContainerStatusWaitStrategy as C
 
+        deadline = time.monotonic() + c.timeout
         C().wait_until_ready(self)
-        return self._get_exposed_port(port)
+        while True:
+            try:
+                return self._get_exposed_port(port)
+            except PortMappingUnavailable:
+                # Docker can report "running" before publishing the requested binding.
+                if not (
+                    str(port) in self.ports or f"{port}/tcp" in self.ports or self._kwargs.get("publish_all_ports")
+                ):
+                    raise
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise
+                time.sleep(min(c.sleep_time, remaining))
 
     def _get_exposed_port(self, port: int) -> int:
         if self.get_docker_client().get_connection_mode().use_mapped_port:

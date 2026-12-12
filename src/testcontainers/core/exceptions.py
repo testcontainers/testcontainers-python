@@ -26,3 +26,7 @@ class ContainerIsNotRunning(RuntimeError):
 
 class NoSuchPortExposed(RuntimeError):
     pass
+
+
+class PortMappingUnavailable(ConnectionError):
+    """Docker has not returned a host binding for a container port."""
