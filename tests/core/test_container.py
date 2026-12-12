@@ -1,7 +1,9 @@
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
+from testcontainers.core import container as container_module
 from testcontainers.core.config import ConnectionMode, testcontainers_config
 from testcontainers.core.container import DockerContainer
 from testcontainers.core.docker_client import DockerClient
@@ -80,6 +82,33 @@ def test_get_exposed_port_original(container: DockerContainer, monkeypatch: pyte
     monkeypatch.setattr(client, "get_connection_mode", lambda: ConnectionMode.bridge_ip)
 
     assert container._get_exposed_port(8080) == 8080
+
+
+@pytest.mark.parametrize("binding", ["9093", "9093/tcp", "publish_all_ports", None])
+def test_get_exposed_port_retries_delayed_binding(monkeypatch: pytest.MonkeyPatch, binding: str | None) -> None:
+    client = object.__new__(DockerClient)
+    port_lookup = Mock(side_effect=[None, [{"HostPort": "45678"}]])
+    client.client = Mock()
+    client.client.api.port = port_lookup
+    monkeypatch.setattr(client, "get_connection_mode", lambda: ConnectionMode.docker_host)
+    monkeypatch.setattr(container_module, "DockerClient", lambda **kwargs: client)
+    monkeypatch.setattr(testcontainers_config, "sleep_time", 0.001)
+
+    container = DockerContainer("unused")
+    wrapped = Mock(id=FAKE_ID, status="running")
+    monkeypatch.setattr(container, "_container", wrapped)
+    if binding == "publish_all_ports":
+        container.with_kwargs(publish_all_ports=True)
+    elif binding is not None:
+        container.with_exposed_ports(binding)
+
+    if binding is None:
+        with pytest.raises(ConnectionError, match="port 9093 is not available"):
+            container.get_exposed_port(9093)
+        port_lookup.assert_called_once_with(FAKE_ID, 9093)
+    else:
+        assert container.get_exposed_port(9093) == 45678
+        assert port_lookup.call_count == 2
 
 
 @pytest.mark.parametrize(
