@@ -2,6 +2,7 @@ import io
 import itertools
 import logging
 import re
+import socket
 import time
 from datetime import timedelta
 from email.message import Message
@@ -517,6 +518,19 @@ class TestPortWaitStrategy:
         strategy = PortWaitStrategy(port)
         assert strategy._port == port
 
+    @pytest.mark.skipif(not socket.has_ipv6, reason="IPv6 is unavailable")
+    def test_ipv6_loopback(self):
+        try:
+            server = socket.create_server(("::1", 0), family=socket.AF_INET6)
+        except OSError as exc:
+            pytest.skip(f"IPv6 loopback is unavailable: {exc}")
+
+        with server:
+            container = Mock()
+            container.get_container_host_ip.return_value = "::1"
+            container.get_exposed_port.return_value = server.getsockname()[1]
+            PortWaitStrategy(8080).with_startup_timeout(1).with_poll_interval(0.01).wait_until_ready(container)
+
     @pytest.mark.parametrize(
         "connection_success,expected_behavior",
         [
@@ -528,7 +542,7 @@ class TestPortWaitStrategy:
             "socket_connection_timeout",
         ],
     )
-    @patch("socket.socket")
+    @patch("socket.create_connection")
     @patch("time.time")
     @patch("time.sleep")
     def test_wait_until_ready(self, mock_sleep, mock_time, mock_socket, connection_success, expected_behavior):
@@ -537,22 +551,20 @@ class TestPortWaitStrategy:
         mock_container.get_container_host_ip.return_value = "localhost"
         mock_container.get_exposed_port.return_value = 8080
 
-        # Mock socket connection
-        mock_socket_instance = Mock()
         if connection_success:
-            mock_socket.return_value.__enter__.return_value = mock_socket_instance
             mock_time.side_effect = [0, 1]
         else:
-            mock_socket_instance.connect.side_effect = ConnectionRefusedError()
-            mock_socket.return_value.__enter__.return_value = mock_socket_instance
-            mock_time.side_effect = [0, 2]  # Exceed timeout
+            mock_socket.side_effect = ConnectionRefusedError()
+            mock_time.side_effect = [0, 1, 2]
 
         if expected_behavior == "success":
             strategy.wait_until_ready(mock_container)
-            mock_socket_instance.connect.assert_called_once_with(("localhost", 8080))
+            mock_socket.return_value.__exit__.assert_called_once_with(None, None, None)
         else:
             with pytest.raises(TimeoutError, match=r"Port 8080 not available within 1.0 seconds"):
                 strategy.wait_until_ready(mock_container)
+            mock_sleep.assert_called_once_with(strategy._poll_interval)
+        mock_socket.assert_called_once_with(("localhost", 8080), timeout=1)
 
 
 class TestFileExistsWaitStrategy:
