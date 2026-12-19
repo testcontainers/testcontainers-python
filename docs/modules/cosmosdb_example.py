@@ -1,19 +1,12 @@
 import json
 
-from azure.cosmos import CosmosClient, PartitionKey
+from azure.cosmos import PartitionKey
 
-from testcontainers.community.cosmosdb import CosmosDbContainer
+from testcontainers.community.cosmosdb import CosmosDBNoSQLEndpointContainer
 
 
 def basic_example():
-    with CosmosDbContainer() as cosmos:
-        # Get connection parameters
-        endpoint = cosmos.get_connection_url()
-        key = cosmos.get_primary_key()
-
-        # Create CosmosDB client
-        client = CosmosClient(endpoint, key)
-
+    with CosmosDBNoSQLEndpointContainer() as cosmos, cosmos.insecure_sync_client() as client:
         # Create a database
         database_name = "test_database"
         database = client.create_database_if_not_exists(id=database_name)
