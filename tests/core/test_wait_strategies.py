@@ -1,9 +1,12 @@
+import io
 import itertools
 import logging
 import re
 import time
 from datetime import timedelta
+from email.message import Message
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError
 
 import pytest
 
@@ -153,6 +156,30 @@ class TestLogMessageWaitStrategy:
         else:
             with pytest.raises(TimeoutError):
                 strategy.wait_until_ready(mock_container)
+
+    @patch("time.sleep")
+    def test_wait_until_ready_includes_logs_when_container_exits(self, mock_sleep):
+        strategy = LogMessageWaitStrategy("waiting for connections")
+        mock_container = Mock()
+        mock_container.get_logs.return_value = (
+            b"Fatal: unknown option",
+            b"stderr diagnostic line",
+        )
+        mock_wrapped = Mock()
+        mock_wrapped.status = "exited"
+        mock_wrapped.reload.return_value = None
+        mock_container.get_wrapped_container.return_value = mock_wrapped
+
+        with patch(
+            "testcontainers.core.waiting_utils._get_container_status_info",
+            return_value={"status": "exited", "exit_code": "1", "error": "", "health_status": "none"},
+        ):
+            with pytest.raises(RuntimeError, match="Recent stdout: .*Fatal: unknown option") as exc_info:
+                strategy.wait_until_ready(mock_container)
+
+        error_message = str(exc_info.value)
+        assert "Recent stderr: stderr diagnostic line" in error_message
+        assert "exit code: 1" in error_message
 
 
 class TestHttpWaitStrategy:
@@ -360,6 +387,45 @@ class TestHttpWaitStrategy:
         assert strategy._port == expected_port
         assert strategy._path == expected_path
         assert strategy._tls is expected_tls
+
+    @pytest.mark.parametrize(
+        "url,expected_path",
+        [
+            ("http://localhost:8080/health?ready=true", "/health?ready=true"),
+            ("http://localhost:8080?ready=true", "/?ready=true"),
+            ("https://localhost/health?a=1&a=2&empty=", "/health?a=1&a=2&empty="),
+            ("http://localhost/health?value=a%23b%26c#ignored", "/health?value=a%23b%26c"),
+            ("http://localhost/health;version=2?ready=true", "/health;version=2?ready=true"),
+        ],
+    )
+    def test_from_url_preserves_request_target(self, url, expected_path):
+        strategy = HttpWaitStrategy.from_url(url)
+        assert strategy._path == expected_path
+
+    @pytest.mark.parametrize(
+        "status_codes,expected_result",
+        [
+            ({503}, True),
+            (set(), False),
+        ],
+        ids=[
+            "accepted_error_status_code",
+            "unaccepted_error_status_code",
+        ],
+    )
+    @patch("testcontainers.core.wait_strategies.urlopen")
+    def test_try_http_request_closes_http_error(self, mock_urlopen, status_codes, expected_result):
+        """HTTPError holds the response's file object and must be closed (issue #1115)."""
+        fp = io.BytesIO(b"error body")
+        mock_urlopen.side_effect = HTTPError("http://localhost:8080/", 503, "Service Unavailable", Message(), fp)
+        strategy = HttpWaitStrategy(8080)
+        for code in status_codes:
+            strategy.for_status_code(code)
+
+        result = strategy._try_http_request("http://localhost:8080/", {}, None)
+
+        assert result is expected_result
+        assert fp.closed
 
 
 class TestHealthcheckWaitStrategy:
