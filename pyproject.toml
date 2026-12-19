@@ -62,6 +62,7 @@ db2 = [
   "sqlalchemy",
   "ibm_db_sa; platform_machine != 'aarch64' and platform_machine != 'arm64'",
 ]
+dind = []
 elasticsearch = []
 generic = [
   "httpx",
