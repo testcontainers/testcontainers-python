@@ -578,11 +578,9 @@ class PortWaitStrategy(WaitStrategy):
                 )
 
             try:
-                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-                    s.settimeout(1)
-                    s.connect((host, port))
+                with socket.create_connection((host, port), timeout=1):
                     return
-            except (socket.timeout, ConnectionRefusedError, OSError):
+            except OSError:
                 time.sleep(self._poll_interval)
 
 
