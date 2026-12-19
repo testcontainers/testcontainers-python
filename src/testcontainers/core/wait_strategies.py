@@ -139,12 +139,16 @@ class LogMessageWaitStrategy(WaitStrategy):
             wrapped.reload()
             if wrapped.status not in _NOT_EXITED_STATUSES:
                 # Get exit information for better debugging
+                stdout_str, stderr_str = _get_container_logs_for_debugging(container)
                 status_info = _get_container_status_info(container)
+                message_pattern = self._message.pattern if hasattr(self._message, "pattern") else str(self._message)
 
                 raise RuntimeError(
                     f"Container exited (status: {status_info['status']}, exit code: {status_info['exit_code']}) "
-                    f"before emitting logs containing '{self._message.pattern if hasattr(self._message, 'pattern') else str(self._message)}'. "
+                    f"before emitting logs containing '{message_pattern}'. "
                     f"Container error: {status_info['error']}. "
+                    f"Recent stdout: {stdout_str}. "
+                    f"Recent stderr: {stderr_str}. "
                     f"Hint: Check container logs and ensure the application is configured to start correctly. "
                     f"The application may be crashing or exiting early."
                 )
@@ -206,11 +210,13 @@ class HttpWaitStrategy(WaitStrategy):
         Example:
             strategy = HttpWaitStrategy.from_url("https://localhost:8080/api/health")
         """
-        from urllib.parse import urlparse
+        from urllib.parse import urlsplit
 
-        parsed = urlparse(url)
+        parsed = urlsplit(url)
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
         path = parsed.path or "/"
+        if parsed.query:
+            path += f"?{parsed.query}"
 
         strategy = cls(port, path)
 
@@ -418,7 +424,12 @@ class HttpWaitStrategy(WaitStrategy):
             with urlopen(request, timeout=1, context=ssl_context) as response:
                 return self._check_response(response, url)
 
-        except (URLError, HTTPError) as e:
+        except HTTPError as e:
+            # HTTPError wraps the response file object, so it doubles as a
+            # context manager to avoid leaking the file descriptor.
+            with e:
+                return self._handle_http_error(e)
+        except URLError as e:
             return self._handle_http_error(e)
         except (ConnectionResetError, ConnectionRefusedError, BrokenPipeError, OSError) as e:
             # Handle connection-level errors that can occur during HTTP requests
@@ -567,11 +578,9 @@ class PortWaitStrategy(WaitStrategy):
                 )
 
             try:
-                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-                    s.settimeout(1)
-                    s.connect((host, port))
+                with socket.create_connection((host, port), timeout=1):
                     return
-            except (socket.timeout, ConnectionRefusedError, OSError):
+            except OSError:
                 time.sleep(self._poll_interval)
 
 
