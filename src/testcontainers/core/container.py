@@ -504,11 +504,11 @@ class Reaper:
             .with_volume_mapping(c.ryuk_docker_socket, "/var/run/docker.sock", "rw")
             .with_kwargs(privileged=c.ryuk_privileged, auto_remove=True)
             .with_env("RYUK_RECONNECTION_TIMEOUT", c.ryuk_reconnection_timeout)
+            .waiting_for(LogMessageWaitStrategy(r".*Started").with_startup_timeout(20))
             .start()
         )
         rc = Reaper._container
         assert rc is not None
-        rc.waiting_for(LogMessageWaitStrategy(r".* Started!").with_startup_timeout(20))
 
         container_host = rc.get_container_host_ip()
         container_port = int(rc.get_exposed_port(8080))
