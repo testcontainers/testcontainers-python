@@ -1,129 +1,96 @@
 # Wait Strategies
 
-Testcontainers-Python provides several strategies to wait for containers to be ready before proceeding with tests. This is crucial for ensuring that your tests don't start before the container is fully initialized and ready to accept connections.
+Use a wait strategy to tell Testcontainers when a service is ready for your test.
+Attach it with `DockerContainer.waiting_for()` before calling `start()` or entering
+the container's context manager. If you are migrating an older example,
+`DockerContainer` is the replacement for `GenericContainer`.
 
-## Basic Wait Strategy
+## TCP Port
 
-The simplest way to wait for a container is using a structured wait strategy:
+Use `PortWaitStrategy` when opening a TCP connection is enough. Give both
+`with_exposed_ports()` and the strategy the port inside the container.
+Testcontainers resolves the mapped host port for you.
+
+```python
+from testcontainers.core.container import DockerContainer
+from testcontainers.core.wait_strategies import PortWaitStrategy
+
+with (
+    DockerContainer("nginx:alpine")
+    .with_exposed_ports(80)
+    .waiting_for(PortWaitStrategy(80))
+) as container:
+    port = container.get_exposed_port(80)
+```
+
+## HTTP Endpoint
+
+Use `HttpWaitStrategy` when readiness depends on an HTTP response. This example
+waits for nginx to return HTTP 200 from its root path.
+
+```python
+from testcontainers.core.container import DockerContainer
+from testcontainers.core.wait_strategies import HttpWaitStrategy
+
+with (
+    DockerContainer("nginx:alpine")
+    .with_exposed_ports(80)
+    .waiting_for(HttpWaitStrategy(80, "/").for_status_code(200))
+) as container:
+    port = container.get_exposed_port(80)
+```
+
+For a service with a dedicated health endpoint, pass its path, such as
+`/health`, as the second argument to `HttpWaitStrategy`.
+
+## Log Message
+
+Use `LogMessageWaitStrategy` when the service writes a known readiness message.
+
+```python
+from testcontainers.core.container import DockerContainer
+from testcontainers.core.wait_strategies import LogMessageWaitStrategy
+
+with DockerContainer("redis:alpine").waiting_for(
+    LogMessageWaitStrategy("Ready to accept connections")
+) as container:
+    pass
+```
+
+The strategy checks both stdout and stderr and succeeds when either matches.
+Set `predicate_streams_and=True` if the message must appear in both streams.
+
+## Command Inside the Container
+
+Use `ExecWaitStrategy` when the image has a command that reports readiness
+through its exit code.
+
+```python
+from testcontainers.core.container import DockerContainer
+from testcontainers.core.wait_strategies import ExecWaitStrategy
+
+with DockerContainer("redis:alpine").waiting_for(
+    ExecWaitStrategy(["redis-cli", "ping"])
+) as container:
+    pass
+```
+
+## Built-in Readiness Checks
+
+Service-specific classes such as `RedisContainer` and `PostgresContainer`
+already wait for their service to be ready when you start them.
+
+## Timeouts and Polling
+
+The default startup timeout is 120 seconds and the default poll interval is
+one second. Set a per-strategy override when a service needs more time.
 
 ```python
 from testcontainers.core.wait_strategies import HttpWaitStrategy
 
-class MyContainer(DockerContainer):
-    def _connect(self):
-        HttpWaitStrategy(8080).wait_until_ready(self)
+wait = HttpWaitStrategy(80, "/").with_startup_timeout(60).with_poll_interval(0.5)
 ```
 
-The strategy will retry until it succeeds or times out. By default, it will retry for 120 seconds with a 1-second interval between attempts.
-
-## Log-based Waiting
-
-Wait for specific log messages to appear:
-
-```python
-from testcontainers.core.waiting_utils import wait_for_logs
-
-# Wait for a specific log message
-container = GenericContainer(
-    "nginx:alpine",
-    wait=wait_for_logs("Configuration complete; ready for start")
-)
-
-# Wait for a log pattern using regex
-container = GenericContainer(
-    "postgres:latest",
-    wait=wait_for_logs("database system is ready to accept connections")
-)
-
-# Wait for logs in both stdout and stderr
-container = GenericContainer(
-    "myapp:latest",
-    wait=wait_for_logs("Ready", predicate_streams_and=True)
-)
-```
-
-## HTTP-based Waiting
-
-Wait for an HTTP endpoint to be accessible:
-
-```python
-from testcontainers.core.waiting_utils import wait_for_http
-
-# Wait for an HTTP endpoint
-container = GenericContainer(
-    "nginx:alpine",
-    wait=wait_for_http("/", port=80)
-)
-
-# Wait for a specific HTTP status code
-container = GenericContainer(
-    "myapp:latest",
-    wait=wait_for_http("/health", port=8080, status_code=200)
-)
-```
-
-## Custom Wait Conditions
-
-You can create custom wait conditions by implementing your own wait function:
-
-```python
-def custom_wait(container):
-    # Your custom logic here
-    # Return True if the container is ready, False otherwise
-    return True
-
-container = GenericContainer(
-    "myapp:latest",
-    wait=custom_wait
-)
-```
-
-## Connection-based Waiting
-
-Many container implementations include built-in connection waiting. For example:
-
-```python
-from testcontainers.community.redis import RedisContainer
-from testcontainers.community.postgres import PostgresContainer
-
-# Redis container waits for connection
-redis = RedisContainer()
-redis.start()  # Will wait until Redis is ready to accept connections
-
-# PostgreSQL container waits for connection
-postgres = PostgresContainer()
-postgres.start()  # Will wait until PostgreSQL is ready to accept connections
-```
-
-## Ryuk Container Wait Behavior
-
-The Ryuk container (used for garbage collection) has its own wait mechanism that combines log-based and connection-based waiting:
-
-1. **Log-based Wait**: Waits for the message ".\* Started!" with a 20-second timeout
-2. **Connection Wait**: After the logs are found, attempts to establish a socket connection to the Ryuk container, retrying up to 50 times with a 0.5-second interval between attempts
-
-This ensures that the Ryuk container is fully operational before any test containers are started.
-
-## Configuring Wait Behavior
-
-You can configure the wait behavior using environment variables:
-
-- `TC_MAX_TRIES`: Maximum number of connection attempts (default: 120)
-- `TC_POOLING_INTERVAL`: Time between connection attempts in seconds (default: 1)
-
-Example:
-
-```bash
-export TC_MAX_TRIES=60
-export TC_POOLING_INTERVAL=2
-```
-
-## Best Practices
-
-1. Always use appropriate wait strategies for your containers
-2. Set reasonable timeouts for your environment
-3. Use specific wait conditions rather than generic ones when possible
-4. Consider using connection-based waiting for database containers
-5. Use log-based waiting for applications that output clear startup messages
-6. Use HTTP-based waiting for web services
-7. Implement custom wait conditions for complex startup scenarios
+For process-wide defaults, `TC_MAX_TRIES` and `TC_POOLING_INTERVAL` determine
+the startup timeout as attempts multiplied by the interval in seconds.
+`TC_POOLING_INTERVAL` also controls the default poll interval.
