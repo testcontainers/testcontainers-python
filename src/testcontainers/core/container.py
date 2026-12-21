@@ -529,19 +529,24 @@ class Reaper:
             )
 
         last_connection_exception: Optional[Exception] = None
+        s: Optional[socket] = None
         for _ in range(50):
+            s = None
             try:
                 s = socket()
-                Reaper._socket = s
                 s.settimeout(1)
                 s.connect((container_host, container_port))
+                s.send(f"label={LABEL_SESSION_ID}={SESSION_ID}\r\n".encode())
+                if s.recv(1024).strip() != b"ACK":
+                    raise ConnectionError("Ryuk did not acknowledge the session filter")
+                Reaper._socket = s
                 last_connection_exception = None
                 break
             except (ConnectionRefusedError, OSError) as e:
-                if Reaper._socket is not None:
+                if s is not None:
                     with contextlib.suppress(Exception):
-                        Reaper._socket.close()
-                    Reaper._socket = None
+                        s.close()
+                Reaper._socket = None
                 last_connection_exception = e
 
                 from time import sleep
@@ -552,7 +557,6 @@ class Reaper:
 
         rs = Reaper._socket
         assert rs is not None
-        rs.send(f"label={LABEL_SESSION_ID}={SESSION_ID}\r\n".encode())
 
         Reaper._instance = Reaper()
         atexit.register(Reaper.delete_instance)

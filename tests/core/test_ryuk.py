@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from time import perf_counter, sleep
+from typing import ClassVar
 
 import pytest
 import requests
@@ -156,6 +157,127 @@ def test_delete_instance_resets_its_state_when_stop_fails(monkeypatch: pytest.Mo
     assert Reaper._socket is None
     assert Reaper._container is None
     assert Reaper._instance is None
+
+
+class _FakeRyukContainer:
+    """Stands in for the Ryuk container started by Reaper._create_instance()."""
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def with_name(self, *args, **kwargs):
+        return self
+
+    def with_exposed_ports(self, *args, **kwargs):
+        return self
+
+    def with_volume_mapping(self, *args, **kwargs):
+        return self
+
+    def with_kwargs(self, *args, **kwargs):
+        return self
+
+    def with_env(self, *args, **kwargs):
+        return self
+
+    def waiting_for(self, *args, **kwargs):
+        return self
+
+    def start(self):
+        return self
+
+    def get_container_host_ip(self) -> str:
+        return "127.0.0.1"
+
+    def get_exposed_port(self, port: int) -> int:
+        return 18080
+
+
+def _make_fake_socket(responses: list[bytes | Exception]):
+    """Build a socket class whose recv() returns/raises the response for each new instance."""
+
+    class FakeSocket:
+        instances: ClassVar[list["FakeSocket"]] = []
+
+        def __init__(self) -> None:
+            self.sent: list[bytes] = []
+            self.closed = False
+            self._index = len(FakeSocket.instances)
+            FakeSocket.instances.append(self)
+
+        def settimeout(self, timeout: float) -> None:
+            pass
+
+        def connect(self, address) -> None:
+            pass
+
+        def send(self, data: bytes) -> int:
+            self.sent.append(data)
+            return len(data)
+
+        def recv(self, size: int) -> bytes:
+            response = responses[min(self._index, len(responses) - 1)]
+            if isinstance(response, Exception):
+                raise response
+            return response
+
+        def close(self) -> None:
+            self.closed = True
+
+    return FakeSocket
+
+
+def _patch_ryuk(monkeypatch: pytest.MonkeyPatch, responses: list[bytes | Exception]):
+    fake_socket = _make_fake_socket(responses)
+    monkeypatch.setattr("testcontainers.core.container.DockerContainer", _FakeRyukContainer)
+    monkeypatch.setattr("testcontainers.core.container.socket", fake_socket)
+    monkeypatch.setattr(Reaper, "_instance", None)
+    monkeypatch.setattr(Reaper, "_container", None)
+    monkeypatch.setattr(Reaper, "_socket", None)
+    return fake_socket
+
+
+def test_create_instance_retries_until_ryuk_acknowledges(monkeypatch: pytest.MonkeyPatch):
+    # A connection accepted by the port proxy but not yet routed to Ryuk returns no ACK.
+    fake_socket = _patch_ryuk(monkeypatch, [b"", b"ACK\r\n"])
+
+    instance = Reaper._create_instance()
+
+    assert instance is Reaper._instance
+    assert len(fake_socket.instances) == 2
+    first, second = fake_socket.instances
+    assert first.closed
+    assert not second.closed
+    assert first.sent == second.sent
+    assert first.sent[0].startswith(b"label=org.testcontainers.session-id=")
+    assert first.sent[0].endswith(b"\r\n")
+    assert Reaper._socket is second
+
+
+def test_create_instance_retries_when_ack_read_times_out(monkeypatch: pytest.MonkeyPatch):
+    fake_socket = _patch_ryuk(monkeypatch, [TimeoutError("timed out"), b"ACK"])
+
+    instance = Reaper._create_instance()
+
+    assert instance is Reaper._instance
+    assert len(fake_socket.instances) == 2
+    assert fake_socket.instances[0].closed
+    assert not fake_socket.instances[1].closed
+    assert Reaper._socket is fake_socket.instances[1]
+
+
+def test_create_instance_raises_when_ryuk_never_acknowledges(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    fake_socket = _patch_ryuk(monkeypatch, [b"NOPE"])
+
+    with pytest.raises(ConnectionError):
+        Reaper._create_instance()
+
+    assert len(fake_socket.instances) == 50
+    assert all(sock.closed for sock in fake_socket.instances)
+    assert Reaper._socket is None
+    assert Reaper._instance is None
+
 
 def test_ryuk_is_created_once_when_containers_start_concurrently(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(Reaper, "_instance", None)
