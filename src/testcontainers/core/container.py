@@ -535,6 +535,10 @@ class Reaper:
                 Reaper._socket = s
                 s.settimeout(1)
                 s.connect((container_host, container_port))
+                s.sendall(f"label={LABEL_SESSION_ID}={SESSION_ID}\r\n".encode())
+                with s.makefile("rb") as reply:
+                    if reply.readline(5) not in (b"ACK\n", b"ACK\r\n"):
+                        raise ConnectionError("Ryuk did not acknowledge registration")
                 last_connection_exception = None
                 break
             except (ConnectionRefusedError, OSError) as e:
@@ -549,10 +553,6 @@ class Reaper:
                 sleep(0.5)
         if last_connection_exception:
             raise last_connection_exception
-
-        rs = Reaper._socket
-        assert rs is not None
-        rs.send(f"label={LABEL_SESSION_ID}={SESSION_ID}\r\n".encode())
 
         Reaper._instance = Reaper()
         atexit.register(Reaper.delete_instance)
