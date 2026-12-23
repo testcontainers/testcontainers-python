@@ -8,7 +8,7 @@ from testcontainers.community.localstack import LocalStackContainer
 def basic_example():
     with LocalStackContainer() as localstack:
         # Get endpoint URL
-        endpoint_url = localstack.get_endpoint_url()
+        endpoint_url = localstack.get_url()
 
         # Create S3 client
         s3 = boto3.client(
