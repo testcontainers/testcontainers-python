@@ -29,11 +29,12 @@ def process_docker_auth_config_encoded(auth_config_dict: dict[str, dict[str, dic
     """
     auth_info: list[DockerAuthInfo] = []
 
-    auths = auth_config_dict.get("auths")
-    if not auths:
-        raise KeyError("No auths found in the docker auth config")
+    auths = auth_config_dict.get("auths") or {}
 
     for registry, auth in auths.items():
+        # "auth" is missing with a credsStore, and has no password with an identity token
+        if not auth.get("auth") or auth.get("identitytoken"):
+            continue
         auth_str = str(auth.get("auth"))
         auth_str = base64.b64decode(auth_str).decode("utf-8")
         username, password = auth_str.split(":", 1)
