@@ -7,6 +7,7 @@ import tarfile
 from dataclasses import dataclass
 from os import PathLike
 from socket import socket
+from threading import RLock
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, Optional, TypedDict, Union
 
@@ -471,26 +472,43 @@ class Reaper:
     _instance: "Optional[Reaper]" = None
     _container: Optional[DockerContainer] = None
     _socket: Optional[socket] = None
+    # Reentrant so that a nested get_instance() on the same thread, while Ryuk itself
+    # is starting, behaves as it did before the lock instead of deadlocking.
+    _lock = RLock()
 
     @classmethod
     def get_instance(cls) -> "Reaper":
         if Reaper._instance is None:
-            Reaper._instance = Reaper._create_instance()
+            with Reaper._lock:
+                if Reaper._instance is None:
+                    Reaper._instance = Reaper._create_instance()
 
         return Reaper._instance
 
     @classmethod
-    def delete_instance(cls) -> None:
+    def close_instance(cls) -> None:
         if Reaper._socket is not None:
             Reaper._socket.close()
+
+    @classmethod
+    def delete_instance(cls) -> None:
+        container = Reaper._container
+        try:
+            cls.close_instance()
+
+            if container is not None and container._container is not None:
+                try:
+                    container.stop()
+                except docker.errors.NotFound:
+                    pass
+                except APIError as e:
+                    # Ryuk runs with auto_remove, so if it died Docker may already be removing it (409).
+                    if e.status_code != 409:
+                        raise
+        finally:
+            # Reset whatever stop() did, so get_instance() creates a new reaper instead of returning a dead one.
             Reaper._socket = None
-
-        if Reaper._container is not None and Reaper._container._container is not None:
-            with contextlib.suppress(docker.errors.NotFound):
-                Reaper._container.stop()
             Reaper._container = None
-
-        if Reaper._instance is not None:
             Reaper._instance = None
 
     @classmethod
@@ -504,11 +522,11 @@ class Reaper:
             .with_volume_mapping(c.ryuk_docker_socket, "/var/run/docker.sock", "rw")
             .with_kwargs(privileged=c.ryuk_privileged, auto_remove=True)
             .with_env("RYUK_RECONNECTION_TIMEOUT", c.ryuk_reconnection_timeout)
+            .waiting_for(LogMessageWaitStrategy(r".*Started").with_startup_timeout(20))
             .start()
         )
         rc = Reaper._container
         assert rc is not None
-        rc.waiting_for(LogMessageWaitStrategy(r".* Started!").with_startup_timeout(20))
 
         container_host = rc.get_container_host_ip()
         container_port = int(rc.get_exposed_port(8080))
@@ -527,6 +545,10 @@ class Reaper:
                 Reaper._socket = s
                 s.settimeout(1)
                 s.connect((container_host, container_port))
+                s.sendall(f"label={LABEL_SESSION_ID}={SESSION_ID}\r\n".encode())
+                with s.makefile("rb") as reply:
+                    if reply.readline(5) not in (b"ACK\n", b"ACK\r\n"):
+                        raise ConnectionError("Ryuk did not acknowledge registration")
                 last_connection_exception = None
                 break
             except (ConnectionRefusedError, OSError) as e:
@@ -542,11 +564,7 @@ class Reaper:
         if last_connection_exception:
             raise last_connection_exception
 
-        rs = Reaper._socket
-        assert rs is not None
-        rs.send(f"label={LABEL_SESSION_ID}={SESSION_ID}\r\n".encode())
-
         Reaper._instance = Reaper()
-        atexit.register(Reaper.delete_instance)
+        atexit.register(Reaper.close_instance)
 
         return Reaper._instance
