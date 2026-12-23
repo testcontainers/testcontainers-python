@@ -68,6 +68,16 @@ def test_docker_env_variables():
         assert re.match(pattern, url)
 
 
+def test_root_user_with_root_password():
+    config = MySqlContainer("mariadb:10.6.5", dialect="pymysql", username="root", root_password="s3cret")
+    with config as container:
+        url = sqlalchemy.make_url(container.get_connection_url())
+        assert url.password == "s3cret"
+
+        with sqlalchemy.create_engine(url).begin() as connection:
+            connection.execute(sqlalchemy.text("select version()"))
+
+
 @pytest.mark.parametrize(
     "dialect",
     [
