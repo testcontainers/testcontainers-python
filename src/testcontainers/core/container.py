@@ -480,11 +480,15 @@ class Reaper:
         return Reaper._instance
 
     @classmethod
+    def close_instance(cls) -> None:
+        if Reaper._socket is not None:
+            Reaper._socket.close()
+
+    @classmethod
     def delete_instance(cls) -> None:
         container = Reaper._container
         try:
-            if Reaper._socket is not None:
-                Reaper._socket.close()
+            cls.close_instance()
 
             if container is not None and container._container is not None:
                 try:
@@ -555,6 +559,6 @@ class Reaper:
             raise last_connection_exception
 
         Reaper._instance = Reaper()
-        atexit.register(Reaper.delete_instance)
+        atexit.register(Reaper.close_instance)
 
         return Reaper._instance
