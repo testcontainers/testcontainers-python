@@ -10,14 +10,9 @@
 #    WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
 #    License for the specific language governing permissions and limitations
 #    under the License.
-import contextlib
 from typing import Optional
 
-from docker.types import IPAMConfig, IPAMPool
-from typing_extensions import Self
-
 from testcontainers.core.container import DockerContainer
-from testcontainers.core.network import Network
 from testcontainers.core.wait_strategies import HttpWaitStrategy
 
 
@@ -71,13 +66,6 @@ class WeaviateContainer(DockerContainer):
         self._http_port = 8080
         self._grpc_port = 50051
 
-        # Weaviate's memberlist gossip requires an RFC1918 private IP to advertise.
-        # Docker bridge subnets are not always in RFC1918 ranges, so we create a
-        # dedicated network using 10.10.10.0/24 which is always recognised as private.
-        self._weaviate_network = Network(
-            docker_network_kw={"ipam": IPAMConfig(pool_configs=[IPAMPool(subnet="10.10.10.0/24")])}
-        )
-        self.with_network(self._weaviate_network)
         self.with_exposed_ports(self._http_port, self._grpc_port)
         self.waiting_for(HttpWaitStrategy(self._http_port, "/v1/.well-known/ready"))
 
@@ -86,23 +74,16 @@ class WeaviateContainer(DockerContainer):
                 self.with_env(key, value)
 
     def _configure(self) -> None:
-        self.with_env("HOST", "0.0.0.0")
-        self.with_env("PORT", str(self._http_port))
-        self.with_env("SCHEME", "http")
-        self.with_env("AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED", "true")
-        self.with_env("PERSISTENCE_DATA_PATH", "/var/lib/weaviate")
-        self.with_env("DEFAULT_VECTORIZER_MODULE", "none")
-        self.with_env("CLUSTER_HOSTNAME", "node1")
-
-    def start(self) -> Self:
-        self._weaviate_network.create()
-        return super().start()
-
-    def stop(self, force: bool = True, delete_volume: bool = True) -> None:
-        super().stop(force=force, delete_volume=delete_volume)
-        if self._weaviate_network._network is not None:
-            with contextlib.suppress(Exception):
-                self._weaviate_network.remove()
+        self.env.setdefault("HOST", "0.0.0.0")
+        self.env.setdefault("PORT", str(self._http_port))
+        self.env.setdefault("SCHEME", "http")
+        self.env.setdefault("AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED", "true")
+        self.env.setdefault("PERSISTENCE_DATA_PATH", "/var/lib/weaviate")
+        self.env.setdefault("DEFAULT_VECTORIZER_MODULE", "none")
+        self.env.setdefault("CLUSTER_HOSTNAME", "node1")
+        # Weaviate's memberlist gossip fails to auto-detect a private IP on non-RFC1918
+        # Docker bridge subnets unless an explicit advertise address is provided.
+        self.env.setdefault("CLUSTER_ADVERTISE_ADDR", "127.0.0.1")
 
     def get_client(
         self,

@@ -1,6 +1,8 @@
 import weaviate
+from docker.types import IPAMConfig, IPAMPool
 
 from testcontainers.community.weaviate import WeaviateContainer
+from testcontainers.core.network import Network
 
 
 def test_docker_run_weaviate():
@@ -54,3 +56,21 @@ def test_docker_run_weaviate_with_modules():
 
             for name in enable_modules:
                 assert len(modules[name]) > 0
+
+
+def test_docker_run_weaviate_concurrent():
+    with WeaviateContainer() as first, WeaviateContainer() as second:
+        with first.get_client() as first_client, second.get_client() as second_client:
+            assert first_client.is_live()
+            assert second_client.is_live()
+        assert first.get_http_port() != second.get_http_port()
+
+
+def test_docker_run_weaviate_non_rfc1918_network():
+    ipam = IPAMConfig(pool_configs=[IPAMPool(subnet="203.0.113.0/24")])
+    with Network(docker_network_kw={"ipam": ipam}) as network, WeaviateContainer(network=network) as container:
+        wrapped = container.get_wrapped_container()
+        wrapped.reload()
+        assert network.name in wrapped.attrs["NetworkSettings"]["Networks"]
+        with container.get_client() as client:
+            assert client.is_live()
