@@ -91,6 +91,23 @@ with container1, container2:
     pass
 ```
 
+## Joining an Existing Network
+
+If Docker Compose or another process already created the network, pass its name
+to `DockerContainer.with_kwargs(network=...)`.
+
+```python
+from testcontainers.core.container import DockerContainer
+
+with DockerContainer("redis:alpine").with_kwargs(network="project_default") as redis:
+    # Run tests that use Redis on this network.
+    pass
+```
+
+Replace `project_default` with a network that exists on the same Docker daemon.
+Testcontainers removes the container when the context exits. The network remains
+available to the process that created it.
+
 ## Container Communication
 
 Containers can communicate with each other in several ways:
