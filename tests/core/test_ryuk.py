@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from time import perf_counter, sleep
@@ -76,6 +79,29 @@ def test_wait_for_reaper(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.mark.skipif(
+    is_mac(),
+    reason="Ryuk container reaping is unreliable on Docker Desktop for macOS due to VM-based container lifecycle handling",
+)
+@pytest.mark.inside_docker_check
+def test_reaper_removes_session_containers_after_interpreter_exit():
+    # https://github.com/testcontainers/testcontainers-python/issues/1140
+    script = (
+        "from testcontainers.core.container import DockerContainer\n"
+        "print(DockerContainer('hello-world').start().get_wrapped_container().id)\n"
+    )
+    child = subprocess.run(
+        [sys.executable, "-c", script],
+        env={**os.environ, "RYUK_RECONNECTION_TIMEOUT": "1s"},
+        stdout=subprocess.PIPE,
+        text=True,
+        check=True,
+    )
+
+    docker_client = DockerContainer("hello-world").get_docker_client().client
+    _wait_for_container_removed(docker_client, child.stdout.strip(), timeout=30)
+
+
+@pytest.mark.skipif(
     is_mac(), reason="Ryuk disabling behavior is unreliable on Docker Desktop for macOS due to Docker socket emulation"
 )
 @pytest.mark.inside_docker_check
@@ -98,6 +124,7 @@ def test_ryuk_is_reused_in_same_process():
     with DockerContainer("hello-world") as container:
         wait_for_logs(container, "Hello from Docker!")
         assert reaper_instance is Reaper._instance
+
 
 def _response(status_code: int) -> requests.Response:
     response = requests.Response()
@@ -156,6 +183,7 @@ def test_delete_instance_resets_its_state_when_stop_fails(monkeypatch: pytest.Mo
     assert Reaper._socket is None
     assert Reaper._container is None
     assert Reaper._instance is None
+
 
 def test_ryuk_is_created_once_when_containers_start_concurrently(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(Reaper, "_instance", None)

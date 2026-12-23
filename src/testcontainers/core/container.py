@@ -555,6 +555,8 @@ class Reaper:
             raise last_connection_exception
 
         Reaper._instance = Reaper()
-        atexit.register(Reaper.delete_instance)
+        # Ryuk reaps the session once this connection drops, so leave it open until the process ends.
+        # detach() only stops the interpreter from warning about an unclosed socket.
+        atexit.register(s.detach)
 
         return Reaper._instance
