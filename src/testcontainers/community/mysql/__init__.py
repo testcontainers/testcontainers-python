@@ -96,6 +96,8 @@ class MySqlContainer(DbContainer):
         self._db_url_dialect_part = "mysql" if self.dialect is None else f"mysql+{self.dialect}"
 
         if self.username == "root":
+            if root_password and not password:
+                self.password = root_password
             self.root_password = self.password
         self.seed = seed
         self.wait_strategy_check_string = wait_strategy_check_string
