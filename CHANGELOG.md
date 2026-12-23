@@ -1,5 +1,42 @@
 # Changelog
 
+## [4.16.0](https://github.com/testcontainers/testcontainers-python/compare/testcontainers-v4.15.0...testcontainers-v4.16.0) (2026-12-23)
+
+
+### Features
+
+* **mssql:** Add new SQL Server version to test parameters ([#1079](https://github.com/testcontainers/testcontainers-python/issues/1079)) ([1a2804e](https://github.com/testcontainers/testcontainers-python/commit/1a2804e04fceab3b1734357fd98a4d5ad3603464))
+* support MongoDB replica set ([#1092](https://github.com/testcontainers/testcontainers-python/issues/1092)) ([5c70d54](https://github.com/testcontainers/testcontainers-python/commit/5c70d540e0df919e2de77ce8cc75b5c50cd772e7))
+
+
+### Bug Fixes
+
+* **build:** pin hatchling &lt;1.32 to fix twine check CI failure ([#1095](https://github.com/testcontainers/testcontainers-python/issues/1095)) ([c530436](https://github.com/testcontainers/testcontainers-python/commit/c5304363a41991ae3018ce95cd52346b07216b03))
+* **build:** upgrade twine to &gt;=7.0.0 to support Metadata-Version 2.5 ([#1100](https://github.com/testcontainers/testcontainers-python/issues/1100)) ([c958e40](https://github.com/testcontainers/testcontainers-python/commit/c958e40ca25b77c75d9fabbd8eb05736dded5790))
+* close ryuk instance instead of deleting atexit ([#1185](https://github.com/testcontainers/testcontainers-python/issues/1185)) ([1178d4c](https://github.com/testcontainers/testcontainers-python/commit/1178d4c718c1977de1ee4b6f822d7be2db72b010))
+* **core:** allow colons in DOCKER_AUTH_CONFIG passwords ([#1155](https://github.com/testcontainers/testcontainers-python/issues/1155)) ([240fcd4](https://github.com/testcontainers/testcontainers-python/commit/240fcd4a13c9df7591b36b28f5e5e8078ea7ec52))
+* **core:** create Ryuk once when containers start concurrently ([#1146](https://github.com/testcontainers/testcontainers-python/issues/1146)) ([9c14654](https://github.com/testcontainers/testcontainers-python/commit/9c14654edb512235ef2972d47fde834c1fa6681b))
+* **core:** default to Ryuk 0.14.0, which doesn't break concurrent image pulls ([#1131](https://github.com/testcontainers/testcontainers-python/issues/1131)) ([29fde4c](https://github.com/testcontainers/testcontainers-python/commit/29fde4c3e36359d9a7d7326789e430a921297f46))
+* **core:** handle host bits in Docker network subnets ([#1150](https://github.com/testcontainers/testcontainers-python/issues/1150)) ([ea908d7](https://github.com/testcontainers/testcontainers-python/commit/ea908d7fb3803ac2eaf5740a5598ca522c800603))
+* **core:** include container logs when container exits during log wait ([#1139](https://github.com/testcontainers/testcontainers-python/issues/1139)) ([53e1a4f](https://github.com/testcontainers/testcontainers-python/commit/53e1a4f0eca853becf7eaceef01d517dc9f7f1a4)), closes [#1138](https://github.com/testcontainers/testcontainers-python/issues/1138)
+* **core:** preserve query strings in HTTP wait URLs ([#1148](https://github.com/testcontainers/testcontainers-python/issues/1148)) ([6f37613](https://github.com/testcontainers/testcontainers-python/commit/6f37613b46309aacce23e49d86fd870ddc2571be))
+* **core:** preserve string commands in ExecWaitStrategy ([#1157](https://github.com/testcontainers/testcontainers-python/issues/1157)) ([0051156](https://github.com/testcontainers/testcontainers-python/commit/0051156cba01fc59e32dea9c61b9f846a7260431))
+* **core:** reset Reaper state when ryuk is already being removed ([#1126](https://github.com/testcontainers/testcontainers-python/issues/1126)) ([dffe35e](https://github.com/testcontainers/testcontainers-python/commit/dffe35e8ec07984a35bee6a7dd81691c74e47d64))
+* **core:** support IPv6 hosts in PortWaitStrategy ([#1176](https://github.com/testcontainers/testcontainers-python/issues/1176)) ([1ab0fea](https://github.com/testcontainers/testcontainers-python/commit/1ab0fea7c43ce17b0377239ce36902f1c5b0d813))
+* **core:** wait for ryuk to ack ([#1184](https://github.com/testcontainers/testcontainers-python/issues/1184)) ([a5a935e](https://github.com/testcontainers/testcontainers-python/commit/a5a935e7193190fdbcc0fce1006a1148a1096247))
+* **keycloak:** Use wait strategy instead of deprecated decorator ([#1135](https://github.com/testcontainers/testcontainers-python/issues/1135)) ([a27950f](https://github.com/testcontainers/testcontainers-python/commit/a27950ff1edfa192d612c11dc68381d745950603))
+* **minio:** Switch to a community-maintained MinIO image ([#1117](https://github.com/testcontainers/testcontainers-python/issues/1117)) ([8d81011](https://github.com/testcontainers/testcontainers-python/commit/8d810118547b333ac3a48428d09175ced58b8ff4))
+* set wait strategy before starting ([#1180](https://github.com/testcontainers/testcontainers-python/issues/1180)) ([fce4db3](https://github.com/testcontainers/testcontainers-python/commit/fce4db321785f865394170a8e59ba178302d0678))
+* **toxiproxy:** add Toxiproxy container module ([#1105](https://github.com/testcontainers/testcontainers-python/issues/1105)) ([16ba92e](https://github.com/testcontainers/testcontainers-python/commit/16ba92e5c90f5a9d4e56ac6e65921593a6eccfe7))
+* **trino:** resolve the mapped host port in get_connection_url() ([#1112](https://github.com/testcontainers/testcontainers-python/issues/1112)) ([71bd0f4](https://github.com/testcontainers/testcontainers-python/commit/71bd0f411bc95faee4ce6d05f4cb3b3c2167cfbc))
+
+
+### Documentation
+
+* **elasticsearch:** fix container class name in example ([#1175](https://github.com/testcontainers/testcontainers-python/issues/1175)) ([03aa234](https://github.com/testcontainers/testcontainers-python/commit/03aa2348577ef588a774750e0af92176c4a3333f))
+* install the dependencies used by the Redis quickstart ([#1151](https://github.com/testcontainers/testcontainers-python/issues/1151)) ([dde1483](https://github.com/testcontainers/testcontainers-python/commit/dde14835457166b0d01ea78609effa9ee59967bc))
+* show how to migrate PostgreSQL and Redis imports ([#1154](https://github.com/testcontainers/testcontainers-python/issues/1154)) ([c709975](https://github.com/testcontainers/testcontainers-python/commit/c709975c3063632c6d336d2979c5b0e1e8e29359))
+
 ## [4.15.0](https://github.com/testcontainers/testcontainers-python/compare/testcontainers-v4.15.0-rc4...testcontainers-v4.15.0) (2026-07-24)
 
 
