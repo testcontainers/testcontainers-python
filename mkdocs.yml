@@ -95,7 +95,6 @@ nav:
       - modules/registry.md
       - modules/selenium.md
       - modules/sftp.md
-      - modules/test_module_import.md
       - modules/toxiproxy.md
       - modules/vault.md
   - System Requirements:
