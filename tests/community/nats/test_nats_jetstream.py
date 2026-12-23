@@ -1,3 +1,4 @@
+import urllib.request
 from uuid import uuid4
 
 import pytest
@@ -31,3 +32,11 @@ async def test_jetstream_add_stream(anyio_backend):
         await js.add_stream(name="test-stream", subjects=[topic])
 
         await nc.close()
+
+
+def test_jetstream_monitoring():
+    with NatsContainer(jetstream=True) as container:
+        host = container.get_container_host_ip()
+        port = container.get_exposed_port(container.management_port)
+        with urllib.request.urlopen(f"http://{host}:{port}/varz") as resp:
+            assert resp.status == 200

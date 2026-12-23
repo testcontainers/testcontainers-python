@@ -58,7 +58,7 @@ class NatsContainer(DockerContainer):
         self._ready_timeout_secs = max(ready_timeout_secs, 0)
         self.with_exposed_ports(self.client_port, self.management_port)
         if jetstream:
-            self.with_command("-js")
+            self.with_command(f"-js -m {self.management_port}")
         self._wait_strategy = LogMessageWaitStrategy(self._expected_ready_log).with_startup_timeout(
             self._ready_timeout_secs
         )
