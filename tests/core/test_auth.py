@@ -72,6 +72,30 @@ def test_parse_docker_auth_config_password_with_colon(username: str, password: s
     assert auth_info == [DockerAuthInfo(registry="gcr.io", username=username, password=password)]
 
 
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {},
+        {"auth": ""},
+        {"identitytoken": "token"},
+        {"auth": "dXNlcjo=", "identitytoken": "token"},
+    ],
+)
+def test_parse_docker_auth_config_entry_without_password(entry: dict[str, str]):
+    auth_dict = {"auths": {"https://index.docker.io/v1/": entry}}
+    assert parse_docker_auth_config(json.dumps(auth_dict)) == []
+
+    auth_dict["auths"]["localhost:5000"] = {"auth": "dXNlcjE6cGFzczE=="}
+    assert parse_docker_auth_config(json.dumps(auth_dict)) == [
+        DockerAuthInfo(registry="localhost:5000", username="user1", password="pass1")
+    ]
+
+
+def test_parse_docker_auth_config_empty_auths():
+    auth_dict = {"auths": {}, "credsStore": "desktop"}
+    assert parse_docker_auth_config(json.dumps(auth_dict)) == []
+
+
 def test_parse_docker_auth_config_unknown():
     auth_config_str = '{"key": "value"}'
     assert parse_docker_auth_config(auth_config_str) is None
