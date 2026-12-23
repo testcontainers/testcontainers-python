@@ -1,5 +1,15 @@
 # Changelog
 
+## [4.16.1](https://github.com/testcontainers/testcontainers-python/compare/testcontainers-v4.16.0...testcontainers-v4.16.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **core:** apply body predicates to accepted HTTP error responses ([#1144](https://github.com/testcontainers/testcontainers-python/issues/1144)) ([0601b85](https://github.com/testcontainers/testcontainers-python/commit/0601b857edbed519f57bfd3868c944b3a30bef08))
+* **core:** make LogMessageWaitStrategy respect times parameter ([#1136](https://github.com/testcontainers/testcontainers-python/issues/1136)) ([f7a053e](https://github.com/testcontainers/testcontainers-python/commit/f7a053e7b81bd576893735869c015e9a4cc25d99))
+* **core:** prevent Ryuk recursion when hub image prefix is set ([#1120](https://github.com/testcontainers/testcontainers-python/issues/1120)) ([4f2fa47](https://github.com/testcontainers/testcontainers-python/commit/4f2fa472ba567df7d94684ee3662b37b9991b09f))
+* **nats:** replace deprecated wait_container_is_ready with LogMessageWaitStrategy ([#1127](https://github.com/testcontainers/testcontainers-python/issues/1127)) ([f4e2f7a](https://github.com/testcontainers/testcontainers-python/commit/f4e2f7aaace5b6da10d1e822534e2c96dc3cdc9f))
+
 ## [4.16.0](https://github.com/testcontainers/testcontainers-python/compare/testcontainers-v4.15.0...testcontainers-v4.16.0) (2026-12-23)
 
 
