@@ -2,6 +2,7 @@ import io
 import itertools
 import logging
 import re
+import socket
 import time
 from datetime import timedelta
 from email.message import Message
@@ -118,13 +119,15 @@ class TestLogMessageWaitStrategy:
         assert strategy._predicate_streams_and is predicate_streams_and
 
     @pytest.mark.parametrize(
-        "container_logs,expected_message,should_succeed",
+        "container_logs,expected_message,times,should_succeed",
         [
-            ((b"test message", b""), "test message", True),
-            ((b"", b"test message"), "test message", True),
-            ((b"no match", b""), "test message", False),
-            ((b"test123", b""), re.compile(r"test\d+"), True),
-            ((b"test", b""), re.compile(r"test\d+"), False),
+            ((b"test message", b""), "test message", 1, True),
+            ((b"", b"test message"), "test message", 1, True),
+            ((b"no match", b""), "test message", 1, False),
+            ((b"test123", b""), re.compile(r"test\d+"), 1, True),
+            ((b"test", b""), re.compile(r"test\d+"), 1, False),
+            ((b"test", b""), re.compile(r"test"), 2, False),
+            ((b"test test", b""), re.compile(r"test"), 2, True),
         ],
         ids=[
             "stdout_contains_message_success",
@@ -132,12 +135,14 @@ class TestLogMessageWaitStrategy:
             "no_message_match_failure",
             "regex_pattern_match_success",
             "regex_pattern_no_match_failure",
+            "message_found_once_but_required_twice_failure",
+            "message_found_twice_as_required_success",
         ],
     )
     @patch("time.time")
     @patch("time.sleep")
-    def test_wait_until_ready(self, mock_sleep, mock_time, container_logs, expected_message, should_succeed):
-        strategy = LogMessageWaitStrategy(expected_message)
+    def test_wait_until_ready(self, mock_sleep, mock_time, container_logs, expected_message, times, should_succeed):
+        strategy = LogMessageWaitStrategy(expected_message, times=times)
         mock_container = Mock()
         mock_container.get_logs.return_value = container_logs
         # Mock the wrapped container to simulate a running container
@@ -156,6 +161,30 @@ class TestLogMessageWaitStrategy:
         else:
             with pytest.raises(TimeoutError):
                 strategy.wait_until_ready(mock_container)
+
+    @patch("time.sleep")
+    def test_wait_until_ready_includes_logs_when_container_exits(self, mock_sleep):
+        strategy = LogMessageWaitStrategy("waiting for connections")
+        mock_container = Mock()
+        mock_container.get_logs.return_value = (
+            b"Fatal: unknown option",
+            b"stderr diagnostic line",
+        )
+        mock_wrapped = Mock()
+        mock_wrapped.status = "exited"
+        mock_wrapped.reload.return_value = None
+        mock_container.get_wrapped_container.return_value = mock_wrapped
+
+        with patch(
+            "testcontainers.core.waiting_utils._get_container_status_info",
+            return_value={"status": "exited", "exit_code": "1", "error": "", "health_status": "none"},
+        ):
+            with pytest.raises(RuntimeError, match="Recent stdout: .*Fatal: unknown option") as exc_info:
+                strategy.wait_until_ready(mock_container)
+
+        error_message = str(exc_info.value)
+        assert "Recent stderr: stderr diagnostic line" in error_message
+        assert "exit code: 1" in error_message
 
 
 class TestHttpWaitStrategy:
@@ -365,6 +394,20 @@ class TestHttpWaitStrategy:
         assert strategy._tls is expected_tls
 
     @pytest.mark.parametrize(
+        "url,expected_path",
+        [
+            ("http://localhost:8080/health?ready=true", "/health?ready=true"),
+            ("http://localhost:8080?ready=true", "/?ready=true"),
+            ("https://localhost/health?a=1&a=2&empty=", "/health?a=1&a=2&empty="),
+            ("http://localhost/health?value=a%23b%26c#ignored", "/health?value=a%23b%26c"),
+            ("http://localhost/health;version=2?ready=true", "/health;version=2?ready=true"),
+        ],
+    )
+    def test_from_url_preserves_request_target(self, url, expected_path):
+        strategy = HttpWaitStrategy.from_url(url)
+        assert strategy._path == expected_path
+
+    @pytest.mark.parametrize(
         "status_codes,expected_result",
         [
             ({503}, True),
@@ -387,6 +430,89 @@ class TestHttpWaitStrategy:
         result = strategy._try_http_request("http://localhost:8080/", {}, None)
 
         assert result is expected_result
+        assert fp.closed
+
+    @pytest.mark.parametrize("status_code", [404, 503])
+    @pytest.mark.parametrize("match_status_with_predicate", [False, True])
+    @pytest.mark.parametrize("body,expected_result", [(b"starting", False), (b"ready", True)])
+    @patch("testcontainers.core.wait_strategies.urlopen")
+    def test_accepted_http_error_checks_response_body(
+        self, mock_urlopen, status_code, match_status_with_predicate, body, expected_result
+    ):
+        fp = io.BytesIO(body)
+        mock_urlopen.side_effect = HTTPError("http://localhost:8080/", status_code, "", Message(), fp)
+        response_predicate = Mock(side_effect=lambda text: text == "ready")
+        strategy = HttpWaitStrategy(8080).for_response_predicate(response_predicate)
+        if match_status_with_predicate:
+            strategy.for_status_code_matching(lambda code: code == status_code)
+        else:
+            strategy.for_status_code(status_code)
+
+        result = strategy._try_http_request("http://localhost:8080/", {}, None)
+
+        assert result is expected_result
+        response_predicate.assert_called_once_with(body.decode())
+        assert fp.closed
+
+    @patch("testcontainers.core.wait_strategies.urlopen")
+    def test_unaccepted_http_error_does_not_check_response_body(self, mock_urlopen):
+        fp = io.BytesIO(b"ready")
+        mock_urlopen.side_effect = HTTPError("http://localhost:8080/", 503, "", Message(), fp)
+        response_predicate = Mock(return_value=True)
+        strategy = HttpWaitStrategy(8080).for_response_predicate(response_predicate)
+
+        assert not strategy._try_http_request("http://localhost:8080/", {}, None)
+
+        response_predicate.assert_not_called()
+        assert fp.closed
+
+    @patch("testcontainers.core.wait_strategies.urlopen")
+    def test_http_error_is_closed_when_response_predicate_raises(self, mock_urlopen):
+        fp = io.BytesIO(b"invalid response")
+        mock_urlopen.side_effect = HTTPError("http://localhost:8080/", 503, "", Message(), fp)
+        response_predicate = Mock(side_effect=ValueError("invalid response"))
+        strategy = HttpWaitStrategy(8080).for_status_code(503).for_response_predicate(response_predicate)
+
+        with pytest.raises(ValueError, match="invalid response"):
+            strategy._try_http_request("http://localhost:8080/", {}, None)
+
+        assert fp.closed
+
+    @patch("testcontainers.core.wait_strategies.time.sleep")
+    @patch("testcontainers.core.wait_strategies.urlopen")
+    def test_http_wait_retries_until_error_response_body_matches(self, mock_urlopen, mock_sleep):
+        bodies = [io.BytesIO(b"starting"), io.BytesIO(b"ready")]
+        mock_urlopen.side_effect = [HTTPError("http://localhost:8080/", 503, "", Message(), fp) for fp in bodies]
+        container = Mock()
+        container.get_container_host_ip.return_value = "localhost"
+        container.get_exposed_port.return_value = 8080
+        strategy = HttpWaitStrategy(8080).for_status_code(503).for_response_predicate(lambda body: body == "ready")
+
+        strategy.wait_until_ready(container)
+
+        assert mock_urlopen.call_count == 2
+        mock_sleep.assert_called_once()
+        assert all(fp.closed for fp in bodies)
+
+    @patch("testcontainers.core.wait_strategies.time.sleep")
+    @patch("testcontainers.core.wait_strategies.time.time", side_effect=[0, 0, 2])
+    @patch("testcontainers.core.wait_strategies.urlopen")
+    def test_http_wait_times_out_when_error_response_body_never_matches(self, mock_urlopen, mock_time, mock_sleep):
+        fp = io.BytesIO(b"starting")
+        mock_urlopen.side_effect = HTTPError("http://localhost:8080/", 503, "", Message(), fp)
+        container = Mock()
+        container.get_container_host_ip.return_value = "localhost"
+        container.get_exposed_port.return_value = 8080
+        strategy = (
+            HttpWaitStrategy(8080)
+            .for_status_code(503)
+            .for_response_predicate(lambda body: body == "ready")
+            .with_startup_timeout(1)
+        )
+
+        with pytest.raises(TimeoutError, match="HTTP endpoint not ready"):
+            strategy.wait_until_ready(container)
+
         assert fp.closed
 
 
@@ -479,6 +605,19 @@ class TestPortWaitStrategy:
         strategy = PortWaitStrategy(port)
         assert strategy._port == port
 
+    @pytest.mark.skipif(not socket.has_ipv6, reason="IPv6 is unavailable")
+    def test_ipv6_loopback(self):
+        try:
+            server = socket.create_server(("::1", 0), family=socket.AF_INET6)
+        except OSError as exc:
+            pytest.skip(f"IPv6 loopback is unavailable: {exc}")
+
+        with server:
+            container = Mock()
+            container.get_container_host_ip.return_value = "::1"
+            container.get_exposed_port.return_value = server.getsockname()[1]
+            PortWaitStrategy(8080).with_startup_timeout(1).with_poll_interval(0.01).wait_until_ready(container)
+
     @pytest.mark.parametrize(
         "connection_success,expected_behavior",
         [
@@ -490,7 +629,7 @@ class TestPortWaitStrategy:
             "socket_connection_timeout",
         ],
     )
-    @patch("socket.socket")
+    @patch("socket.create_connection")
     @patch("time.time")
     @patch("time.sleep")
     def test_wait_until_ready(self, mock_sleep, mock_time, mock_socket, connection_success, expected_behavior):
@@ -499,22 +638,20 @@ class TestPortWaitStrategy:
         mock_container.get_container_host_ip.return_value = "localhost"
         mock_container.get_exposed_port.return_value = 8080
 
-        # Mock socket connection
-        mock_socket_instance = Mock()
         if connection_success:
-            mock_socket.return_value.__enter__.return_value = mock_socket_instance
             mock_time.side_effect = [0, 1]
         else:
-            mock_socket_instance.connect.side_effect = ConnectionRefusedError()
-            mock_socket.return_value.__enter__.return_value = mock_socket_instance
-            mock_time.side_effect = [0, 2]  # Exceed timeout
+            mock_socket.side_effect = ConnectionRefusedError()
+            mock_time.side_effect = [0, 1, 2]
 
         if expected_behavior == "success":
             strategy.wait_until_ready(mock_container)
-            mock_socket_instance.connect.assert_called_once_with(("localhost", 8080))
+            mock_socket.return_value.__exit__.assert_called_once_with(None, None, None)
         else:
             with pytest.raises(TimeoutError, match=r"Port 8080 not available within 1.0 seconds"):
                 strategy.wait_until_ready(mock_container)
+            mock_sleep.assert_called_once_with(strategy._poll_interval)
+        mock_socket.assert_called_once_with(("localhost", 8080), timeout=1)
 
 
 class TestFileExistsWaitStrategy:

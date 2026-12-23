@@ -127,9 +127,9 @@ class LogMessageWaitStrategy(WaitStrategy):
             stderr = stderr_bytes.decode()
 
             predicate_result = (
-                self._message.search(stdout) or self._message.search(stderr)
+                self._check_message_occurs_n_times(stdout) or self._check_message_occurs_n_times(stderr)
                 if self._predicate_streams_and is False
-                else self._message.search(stdout) and self._message.search(stderr)
+                else self._check_message_occurs_n_times(stdout) and self._check_message_occurs_n_times(stderr)
             )
 
             if predicate_result:
@@ -139,17 +139,30 @@ class LogMessageWaitStrategy(WaitStrategy):
             wrapped.reload()
             if wrapped.status not in _NOT_EXITED_STATUSES:
                 # Get exit information for better debugging
+                stdout_str, stderr_str = _get_container_logs_for_debugging(container)
                 status_info = _get_container_status_info(container)
+                message_pattern = self._message.pattern if hasattr(self._message, "pattern") else str(self._message)
 
                 raise RuntimeError(
                     f"Container exited (status: {status_info['status']}, exit code: {status_info['exit_code']}) "
-                    f"before emitting logs containing '{self._message.pattern if hasattr(self._message, 'pattern') else str(self._message)}'. "
+                    f"before emitting logs containing '{message_pattern}'. "
                     f"Container error: {status_info['error']}. "
+                    f"Recent stdout: {stdout_str}. "
+                    f"Recent stderr: {stderr_str}. "
                     f"Hint: Check container logs and ensure the application is configured to start correctly. "
                     f"The application may be crashing or exiting early."
                 )
 
             time.sleep(self._poll_interval)
+
+    def _check_message_occurs_n_times(self, buffer: str) -> bool:
+        """Check if buffer contains as many occurrences of message as required"""
+        import itertools
+
+        # Limit the number of searches finditer does to self._times
+        matches_iter = itertools.islice(self._message.finditer(buffer), self._times)
+        # len(list(matches_iter)) would be simpler but constructs an unused list of matches
+        return sum(1 for _ in matches_iter) >= self._times
 
 
 class HttpWaitStrategy(WaitStrategy):
@@ -206,11 +219,13 @@ class HttpWaitStrategy(WaitStrategy):
         Example:
             strategy = HttpWaitStrategy.from_url("https://localhost:8080/api/health")
         """
-        from urllib.parse import urlparse
+        from urllib.parse import urlsplit
 
-        parsed = urlparse(url)
+        parsed = urlsplit(url)
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
         path = parsed.path or "/"
+        if parsed.query:
+            path += f"?{parsed.query}"
 
         strategy = cls(port, path)
 
@@ -248,6 +263,9 @@ class HttpWaitStrategy(WaitStrategy):
     def for_response_predicate(self, predicate: Callable[[str], bool]) -> Self:
         """
         Set a predicate to match response body against.
+
+        The predicate must match for every accepted status code, including
+        explicitly accepted HTTP error statuses.
 
         Args:
             predicate: Function that takes response body and returns True if acceptable
@@ -436,6 +454,8 @@ class HttpWaitStrategy(WaitStrategy):
             error.code in self._status_codes
             or (self._status_code_predicate and self._status_code_predicate(error.code))
         ):
+            if self._response_predicate is not None:
+                return self._response_predicate(error.read().decode())
             return True
         logger.debug(f"HTTP request failed: {error!s}")
         return False
@@ -572,11 +592,9 @@ class PortWaitStrategy(WaitStrategy):
                 )
 
             try:
-                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-                    s.settimeout(1)
-                    s.connect((host, port))
+                with socket.create_connection((host, port), timeout=1):
                     return
-            except (socket.timeout, ConnectionRefusedError, OSError):
+            except OSError:
                 time.sleep(self._poll_interval)
 
 
@@ -800,6 +818,9 @@ class ExecWaitStrategy(WaitStrategy):
         command: Command to execute (list of strings or single string)
         expected_exit_code: Expected exit code for success (default: 0)
 
+    String commands follow Docker's argument parsing, without an implicit shell.
+    To use shell expansion or operators, invoke a shell explicitly.
+
     Example:
         # Wait for Postgres readiness
         strategy = ExecWaitStrategy(
@@ -820,7 +841,7 @@ class ExecWaitStrategy(WaitStrategy):
         expected_exit_code: int = 0,
     ) -> None:
         super().__init__()
-        self._command = command if isinstance(command, list) else [command]
+        self._command = command
         self._expected_exit_code = expected_exit_code
 
     def wait_until_ready(self, container: WaitStrategyTarget) -> None:
@@ -848,7 +869,7 @@ class ExecWaitStrategy(WaitStrategy):
         while True:
             duration = time.time() - start_time
             if duration > self._startup_timeout:
-                command_str = " ".join(self._command)
+                command_str = self._command if isinstance(self._command, str) else " ".join(self._command)
                 raise TimeoutError(
                     f"Command execution did not succeed within {self._startup_timeout:.3f} seconds. "
                     f"Command: {command_str}. "
