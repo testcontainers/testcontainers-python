@@ -370,6 +370,8 @@ class HttpWaitStrategy(WaitStrategy):
         protocol = "https" if self._tls else "http"
         host = container.get_container_host_ip()
         port = int(container.get_exposed_port(self._port))
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
         return f"{protocol}://{host}:{port}{self._path}"
 
     def _check_response(self, response: Any, url: str) -> bool:

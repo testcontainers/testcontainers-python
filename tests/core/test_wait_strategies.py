@@ -190,6 +190,25 @@ class TestLogMessageWaitStrategy:
 class TestHttpWaitStrategy:
     """Test the HttpWaitStrategy class."""
 
+    @pytest.mark.parametrize("host", ["::1", "2001:db8::1", "[::1]", "127.0.0.1", "localhost"])
+    @pytest.mark.parametrize("tls", [False, True])
+    def test_http_wait_url_preserves_host_and_port(self, host, tls):
+        from urllib.parse import urlsplit
+
+        container = Mock()
+        container.get_container_host_ip.return_value = host
+        container.get_exposed_port.return_value = "49152"
+        strategy = HttpWaitStrategy(8080, "/health?ready=1")
+        if tls:
+            strategy.using_tls()
+
+        url = urlsplit(strategy._build_url(container))
+
+        assert url.hostname == host.strip("[]")
+        assert url.port == 49152
+        assert url.scheme == ("https" if tls else "http")
+        assert (url.path, url.query) == ("/health", "ready=1")
+
     @pytest.mark.parametrize(
         "port,path,expected_port,expected_path",
         [
