@@ -1,151 +1,69 @@
-# Container Logs
+# Container logs
 
-Testcontainers-Python provides several ways to access and follow container logs. This is essential for debugging and monitoring container behavior during tests.
+## Wait for a startup message
 
-## Basic Log Access
-
-The simplest way to access logs is using the `get_logs` method:
+Use `LogMessageWaitStrategy` to wait for a message while the container starts.
+After startup, `DockerContainer.get_logs()` returns stdout and stderr separately
+as bytes.
 
 ```python
-from testcontainers.community.generic import GenericContainer
+from testcontainers.core.container import DockerContainer
+from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
-with GenericContainer("nginx:alpine") as container:
-    # Get all logs
+app = DockerContainer("alpine:3.22").with_command(
+    ["sh", "-c", "echo ready; echo diagnostic >&2; sleep 10"]
+)
+with app.waiting_for(LogMessageWaitStrategy("ready")) as container:
     stdout, stderr = container.get_logs()
-    print(f"STDOUT: {stdout}")
-    print(f"STDERR: {stderr}")
+    assert b"ready" in stdout
+    print(stderr.decode(errors="replace"))
 ```
 
-## Following Logs
+## Follow a running command
 
-To follow logs in real-time:
+The wrapped Docker SDK container exposes a streaming `logs()` method. The
+following example forwards the job's stdout and stderr to Python's logging
+module. The iterator includes earlier output and follows new output until the
+container exits. Close it if you stop reading early.
 
 ```python
-with GenericContainer("nginx:alpine") as container:
-    # Follow logs
-    for line in container.follow_logs():
-        print(line)  # Each line as it appears
+import logging
+from contextlib import closing
+
+from testcontainers.core.container import DockerContainer
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("container")
+job = DockerContainer("alpine:3.22").with_command(
+    ["sh", "-c", "echo starting; sleep 1; echo finished >&2"]
+)
+with job as container:
+    docker_container = container.get_wrapped_container()
+    with closing(docker_container.logs(stream=True, follow=True)) as stream:
+        for chunk in stream:
+            logger.info("%s", chunk.decode(errors="replace").rstrip("\n"))
 ```
 
-## Log Access with Options
+The streaming call combines both output streams by default. Pass
+`stderr=False` for stdout only, or `stdout=False` for stderr only.
 
-You can customize log access with various options:
+## Filter previously recorded logs
+
+Use the wrapped container when you need Docker log options such as
+`timestamps`, `since` (Unix time in seconds), or `tail`.
 
 ```python
-with GenericContainer("nginx:alpine") as container:
-    # Get logs with timestamps
-    stdout, stderr = container.get_logs(timestamps=True)
+from time import time
 
-    # Get logs since a specific time
-    import datetime
-    since = datetime.datetime.now() - datetime.timedelta(minutes=5)
-    stdout, stderr = container.get_logs(since=since)
+from testcontainers.core.container import DockerContainer
 
-    # Get logs with tail
-    stdout, stderr = container.get_logs(tail=100)  # Last 100 lines
+job = DockerContainer("alpine:3.22").with_command(["sh", "-c", "echo one; echo two"])
+with job as container:
+    docker_container = container.get_wrapped_container()
+    docker_container.wait()
+    recent = docker_container.logs(since=int(time()) - 60, tail=1, timestamps=True)
+    assert recent.rstrip().endswith(b"two")
 ```
 
-## Log Streams
-
-You can access specific log streams:
-
-```python
-with GenericContainer("nginx:alpine") as container:
-    # Get only stdout
-    stdout, _ = container.get_logs()
-
-    # Get only stderr
-    _, stderr = container.get_logs()
-
-    # Get both streams
-    stdout, stderr = container.get_logs()
-```
-
-## Log Following with Callback
-
-You can use a callback function to process logs:
-
-```python
-def log_callback(line):
-    print(f"Log line: {line}")
-
-with GenericContainer("nginx:alpine") as container:
-    # Follow logs with callback
-    container.follow_logs(callback=log_callback)
-```
-
-## Log Access in Tests
-
-Here's how to use logs in tests:
-
-```python
-import pytest
-from testcontainers.community.generic import GenericContainer
-
-def test_container_logs():
-    with GenericContainer("nginx:alpine") as container:
-        # Wait for specific log message
-        for line in container.follow_logs():
-            if "Configuration complete" in line:
-                break
-
-        # Verify log content
-        stdout, stderr = container.get_logs()
-        assert "Configuration complete" in stdout
-```
-
-## Best Practices
-
-1. Use appropriate log levels
-2. Handle log streams separately
-3. Use timestamps for debugging
-4. Consider log rotation
-5. Use log following for real-time monitoring
-6. Clean up log resources
-7. Use appropriate log formats
-8. Consider log volume
-
-## Common Use Cases
-
-### Application Startup Verification
-
-```python
-with GenericContainer("myapp:latest") as container:
-    # Wait for application to start
-    for line in container.follow_logs():
-        if "Application started" in line:
-            break
-```
-
-### Error Detection
-
-```python
-with GenericContainer("myapp:latest") as container:
-    # Monitor for errors
-    for line in container.follow_logs():
-        if "ERROR" in line:
-            print(f"Error detected: {line}")
-```
-
-### Performance Monitoring
-
-```python
-with GenericContainer("myapp:latest") as container:
-    # Monitor performance metrics
-    for line in container.follow_logs():
-        if "Performance" in line:
-            print(f"Performance metric: {line}")
-```
-
-## Troubleshooting
-
-If you encounter issues with log access:
-
-1. Check container state
-2. Verify log configuration
-3. Check for log rotation
-4. Verify log permissions
-5. Check for log volume
-6. Verify log format
-7. Check for log buffering
-8. Verify log drivers
+If output is missing, check the container state and Docker logging driver. An
+application that buffers its own stdout may also delay when Docker receives it.
