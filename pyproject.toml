@@ -103,6 +103,7 @@ rabbitmq = ["pika>=1"]
 redis = ["redis>=7"]
 registry = ["bcrypt>=5"]
 selenium = ["selenium>=4"]
+servicebus = []
 scylla = ["cassandra-driver>=3; python_version < '3.14'"]
 sftp = ["cryptography"]
 toxiproxy = []
@@ -132,6 +133,7 @@ test = [
   "hvac>=2; python_version < '4.0'",
   "pymilvus>=2",
   "paho-mqtt>=2",
+  "azure-servicebus>=7",
   "sqlalchemy-cockroachdb>=2",
   "sqlalchemy-cratedb",
   "paramiko>=4",
