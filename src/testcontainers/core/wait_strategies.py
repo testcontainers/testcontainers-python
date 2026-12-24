@@ -883,7 +883,9 @@ class ExecWaitStrategy(WaitStrategy):
             try:
                 result = container.exec(self._command)
                 last_exit_code = result.exit_code
-                last_output = result.output.decode() if hasattr(result.output, "decode") else str(result.output)
+                last_output = (
+                    result.output.decode(errors="replace") if hasattr(result.output, "decode") else str(result.output)
+                )
 
                 if result.exit_code == self._expected_exit_code:
                     logger.debug(
