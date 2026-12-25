@@ -101,8 +101,8 @@ class ComposeContainer:
     _cached_container_info: Optional[ContainerInspectInfo] = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
-        if self.Publishers:
-            self.Publishers = [_ignore_properties(PublishedPortModel, p) for p in self.Publishers]
+        # Older compose versions report null instead of an empty list for a service without ports
+        self.Publishers = [_ignore_properties(PublishedPortModel, p) for p in self.Publishers or []]
 
     def get_publisher(
         self,
@@ -137,14 +137,22 @@ class ComposeContainer:
 
     # WaitStrategy compatibility methods
     def get_container_host_ip(self) -> str:
-        """Get the host IP for the container."""
-        # Simplified implementation - wait strategies don't use this yet
-        return "127.0.0.1"
+        """Get the host address the published ports can be reached on."""
+        hosts = {p.normalize().URL for p in self.Publishers if p.PublishedPort}
+        host = hosts.pop() if len(hosts) == 1 else None
+        if host and host not in ("0.0.0.0", "::"):
+            return host
+        return get_docker_host_hostname() or "127.0.0.1"
 
     def get_exposed_port(self, port: int) -> int:
-        """Get the exposed port mapping for the given internal port."""
-        # Simplified implementation - wait strategies don't use this yet
-        return port
+        """Get the published host port for the given internal port.
+
+        Returns the given port if it is not published, e.g. when the service uses the host network.
+        """
+        publishers = [p for p in self.Publishers if p.TargetPort == port and p.Protocol != "udp"]
+        # IPv4 first, same default as get_publisher()
+        publishers.sort(key=lambda p: ":" in (p.URL or ""))
+        return next((p.PublishedPort for p in publishers if p.PublishedPort), port)
 
     def get_logs(self) -> tuple[bytes, bytes]:
         """Get container logs."""
