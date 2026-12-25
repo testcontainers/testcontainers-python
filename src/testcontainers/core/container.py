@@ -528,41 +528,48 @@ class Reaper:
         rc = Reaper._container
         assert rc is not None
 
-        container_host = rc.get_container_host_ip()
-        container_port = int(rc.get_exposed_port(8080))
+        try:
+            container_host = rc.get_container_host_ip()
+            container_port = int(rc.get_exposed_port(8080))
 
-        if not container_host or not container_port:
-            rcc = rc._container
-            assert rcc
-            raise ContainerConnectException(
-                f"Could not obtain network details for {rcc.id}. Host: {container_host} Port: {container_port}"
-            )
+            if not container_host or not container_port:
+                rcc = rc._container
+                assert rcc
+                raise ContainerConnectException(
+                    f"Could not obtain network details for {rcc.id}. Host: {container_host} Port: {container_port}"
+                )
 
-        last_connection_exception: Optional[Exception] = None
-        for _ in range(50):
+            last_connection_exception: Optional[Exception] = None
+            for _ in range(50):
+                try:
+                    s = socket()
+                    Reaper._socket = s
+                    s.settimeout(1)
+                    s.connect((container_host, container_port))
+                    s.sendall(f"label={LABEL_SESSION_ID}={SESSION_ID}\r\n".encode())
+                    with s.makefile("rb") as reply:
+                        if reply.readline(5) not in (b"ACK\n", b"ACK\r\n"):
+                            raise ConnectionError("Ryuk did not acknowledge registration")
+                    last_connection_exception = None
+                    break
+                except (ConnectionRefusedError, OSError) as e:
+                    if Reaper._socket is not None:
+                        with contextlib.suppress(Exception):
+                            Reaper._socket.close()
+                        Reaper._socket = None
+                    last_connection_exception = e
+
+                    from time import sleep
+
+                    sleep(0.5)
+            if last_connection_exception:
+                raise last_connection_exception
+        except BaseException:
             try:
-                s = socket()
-                Reaper._socket = s
-                s.settimeout(1)
-                s.connect((container_host, container_port))
-                s.sendall(f"label={LABEL_SESSION_ID}={SESSION_ID}\r\n".encode())
-                with s.makefile("rb") as reply:
-                    if reply.readline(5) not in (b"ACK\n", b"ACK\r\n"):
-                        raise ConnectionError("Ryuk did not acknowledge registration")
-                last_connection_exception = None
-                break
-            except (ConnectionRefusedError, OSError) as e:
-                if Reaper._socket is not None:
-                    with contextlib.suppress(Exception):
-                        Reaper._socket.close()
-                    Reaper._socket = None
-                last_connection_exception = e
-
-                from time import sleep
-
-                sleep(0.5)
-        if last_connection_exception:
-            raise last_connection_exception
+                cls.delete_instance()
+            except Exception:
+                logger.warning("Failed to clean up Reaper container after connection failure", exc_info=True)
+            raise
 
         Reaper._instance = Reaper()
         atexit.register(Reaper.close_instance)

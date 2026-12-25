@@ -183,3 +183,103 @@ def test_ryuk_is_created_once_when_containers_start_concurrently(monkeypatch: py
 
     assert len(created) == 1
     assert all(instance is created[0] for instance in instances)
+
+
+class _FakeStartedReaperContainer:
+    """Stands in for a started ryuk container whose socket connection fails."""
+
+    def __init__(self, *, host: str = "127.0.0.1", port: str = "8080", stop_error: Exception | None = None) -> None:
+        self._container = object()
+        self._host = host
+        self._port = port
+        self._stop_error = stop_error
+        self.stopped = False
+
+    def with_name(self, *_args, **_kwargs):
+        return self
+
+    def with_exposed_ports(self, *_args, **_kwargs):
+        return self
+
+    def with_volume_mapping(self, *_args, **_kwargs):
+        return self
+
+    def with_kwargs(self, **_kwargs):
+        return self
+
+    def with_env(self, *_args, **_kwargs):
+        return self
+
+    def waiting_for(self, *_args, **_kwargs):
+        return self
+
+    def start(self):
+        return self
+
+    def get_container_host_ip(self) -> str:
+        return self._host
+
+    def get_exposed_port(self, _port: int) -> str:
+        return self._port
+
+    def stop(self) -> None:
+        self.stopped = True
+        if self._stop_error is not None:
+            raise self._stop_error
+
+
+class _RefusingSocket:
+    def settimeout(self, _timeout: float) -> None:
+        pass
+
+    def connect(self, _addr) -> None:
+        raise ConnectionRefusedError(111, "Connection refused")
+
+    def close(self) -> None:
+        pass
+
+
+def test_create_instance_cleans_up_container_on_connection_failure(monkeypatch: pytest.MonkeyPatch):
+    # https://github.com/testcontainers/testcontainers-python/issues/1093
+    import time
+    import testcontainers.core.container as container_mod
+
+    fake_container = _FakeStartedReaperContainer()
+    monkeypatch.setattr(Reaper, "_instance", None)
+    monkeypatch.setattr(Reaper, "_container", None)
+    monkeypatch.setattr(Reaper, "_socket", None)
+    monkeypatch.setattr(container_mod, "DockerContainer", lambda _img: fake_container)
+    monkeypatch.setattr(container_mod, "socket", _RefusingSocket)
+    monkeypatch.setattr(time, "sleep", lambda _s: None)
+
+    with pytest.raises(ConnectionRefusedError):
+        Reaper._create_instance()
+
+    assert fake_container.stopped is True
+    assert Reaper._container is None
+    assert Reaper._socket is None
+    assert Reaper._instance is None
+
+
+def test_create_instance_preserves_original_error_when_cleanup_fails(monkeypatch: pytest.MonkeyPatch):
+    # https://github.com/testcontainers/testcontainers-python/issues/1093
+    import time
+    import testcontainers.core.container as container_mod
+
+    fake_container = _FakeStartedReaperContainer(
+        stop_error=APIError("daemon error", response=_response(500))
+    )
+    monkeypatch.setattr(Reaper, "_instance", None)
+    monkeypatch.setattr(Reaper, "_container", None)
+    monkeypatch.setattr(Reaper, "_socket", None)
+    monkeypatch.setattr(container_mod, "DockerContainer", lambda _img: fake_container)
+    monkeypatch.setattr(container_mod, "socket", _RefusingSocket)
+    monkeypatch.setattr(time, "sleep", lambda _s: None)
+
+    with pytest.raises(ConnectionRefusedError):
+        Reaper._create_instance()
+
+    assert fake_container.stopped is True
+    assert Reaper._container is None
+    assert Reaper._socket is None
+    assert Reaper._instance is None
