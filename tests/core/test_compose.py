@@ -1,9 +1,13 @@
+import json
 import logging
 import subprocess
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from re import split
+from threading import Thread
 from time import sleep
-from typing import Optional, Union
+from typing import Any, Optional, Union
 from urllib.request import Request, urlopen
 
 import pytest
@@ -12,6 +16,8 @@ from pytest_mock import MockerFixture
 from testcontainers.compose import ComposeContainer, DockerCompose
 from testcontainers.core.docker_client import is_podman
 from testcontainers.core.exceptions import ContainerIsNotRunning, NoSuchPortExposed
+from testcontainers.core.wait_strategies import HttpWaitStrategy, PortWaitStrategy
+from testcontainers.core.waiting_utils import WaitStrategy
 
 FIXTURES = Path(__file__).parent.joinpath("compose_fixtures")
 
@@ -501,3 +507,94 @@ def test_container_info_none_when_no_docker_compose():
     container = ComposeContainer()
     info = container.get_container_info()
     assert info is None
+
+
+@pytest.fixture
+def published_port() -> Iterator[int]:
+    """Host port of a local HTTP server, standing in for the published port of a compose service."""
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args: Any) -> None:
+            pass
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        yield server.server_port
+        server.shutdown()
+        thread.join()
+
+
+@pytest.mark.parametrize("strategy_class", [HttpWaitStrategy, PortWaitStrategy])
+def test_compose_waiting_for_uses_published_port(
+    strategy_class: type[Union[HttpWaitStrategy, PortWaitStrategy]], published_port: int, mocker: MockerFixture
+) -> None:
+    """waiting_for() takes the internal port, but has to connect to the port published on the host."""
+    internal_port = 1  # nothing listens here on the host
+    ps_output = {
+        "Service": "web",
+        "State": "running",
+        "Publishers": [
+            {"URL": "0.0.0.0", "TargetPort": internal_port, "PublishedPort": published_port, "Protocol": "tcp"},
+            {"URL": "::", "TargetPort": internal_port, "PublishedPort": published_port, "Protocol": "tcp"},
+        ],
+    }
+    mocker.patch.object(
+        DockerCompose,
+        "_run_command",
+        return_value=subprocess.CompletedProcess([], 0, stdout=json.dumps(ps_output).encode()),
+    )
+    strategy: WaitStrategy = strategy_class(internal_port).with_startup_timeout(1)
+
+    DockerCompose(context=FIXTURES / "port_single").waiting_for({"web": strategy}).start()
+
+
+def _publisher(url: Optional[str], target: int, published: int, protocol: str = "tcp") -> dict[str, Any]:
+    return {"URL": url, "TargetPort": target, "PublishedPort": published, "Protocol": protocol}
+
+
+@pytest.mark.parametrize(
+    "publishers, expected",
+    [
+        pytest.param([_publisher("0.0.0.0", 80, 32768), _publisher("::", 80, 32768)], 32768, id="ipv4_and_ipv6"),
+        pytest.param([_publisher("::", 80, 32769), _publisher("0.0.0.0", 80, 32768)], 32768, id="ipv4_first"),
+        pytest.param([_publisher("::1", 80, 32769)], 32769, id="ipv6_only"),
+        pytest.param([_publisher("0.0.0.0", 80, 5353, "udp"), _publisher("0.0.0.0", 80, 32768)], 32768, id="tcp_only"),
+        pytest.param([_publisher("0.0.0.0", 443, 32768), _publisher("0.0.0.0", 80, 32769)], 32769, id="by_target"),
+        pytest.param([_publisher("", 80, 32768)], 32768, id="podman_empty_url"),
+        pytest.param([_publisher("", 80, 0)], 80, id="exposed_but_not_published"),
+        pytest.param([], 80, id="host_network"),
+        pytest.param(None, 80, id="null_publishers"),
+    ],
+)
+def test_compose_container_get_exposed_port(publishers: Any, expected: int) -> None:
+    assert ComposeContainer(Publishers=publishers).get_exposed_port(80) == expected
+
+
+@pytest.mark.parametrize(
+    "docker_host, publishers, expected",
+    [
+        pytest.param(None, [_publisher("0.0.0.0", 80, 1), _publisher("::", 80, 1)], "127.0.0.1", id="wildcard"),
+        pytest.param(None, [_publisher("192.168.1.5", 80, 1)], "192.168.1.5", id="bound_address"),
+        pytest.param(
+            None,
+            [_publisher("192.168.1.5", 80, 1), _publisher("127.0.0.1", 81, 2)],
+            "127.0.0.1",
+            id="several_addresses",
+        ),
+        pytest.param(None, [_publisher("", 80, 1)], "127.0.0.1", id="podman_empty_url"),
+        pytest.param(None, [], "127.0.0.1", id="host_network"),
+        pytest.param(None, None, "127.0.0.1", id="null_publishers"),
+        pytest.param("ssh://user@10.0.0.5", [_publisher("0.0.0.0", 80, 1)], "10.0.0.5", id="ssh"),
+        pytest.param("ssh://user@10.0.0.5", [], "10.0.0.5", id="ssh_host_network"),
+    ],
+)
+def test_compose_container_get_container_host_ip(
+    docker_host: Optional[str], publishers: Any, expected: str, mocker: MockerFixture
+) -> None:
+    mocker.patch("testcontainers.core.docker_client.get_docker_host", return_value=docker_host)
+    assert ComposeContainer(Publishers=publishers).get_container_host_ip() == expected
