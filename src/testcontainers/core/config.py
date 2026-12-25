@@ -1,3 +1,4 @@
+import re
 import types
 import warnings
 from collections.abc import Mapping
@@ -65,6 +66,34 @@ def get_user_overwritten_connection_mode() -> Optional[ConnectionMode]:
     return None
 
 
+_PROPERTIES_ESCAPES = {"t": "\t", "n": "\n", "r": "\r", "f": "\f"}
+
+
+def _unescape_properties_value(value: str) -> str:
+    return re.sub(r"\\(.)", lambda m: _PROPERTIES_ESCAPES.get(m.group(1), m.group(1)), value)
+
+
+def _parse_properties_line(line: str) -> Optional[tuple[str, str]]:
+    """
+    Parse a ``key=value`` line of a Java ``.properties`` file.
+
+    Tools such as Testcontainers Desktop write the file using Java's ``Properties.store``,
+    which escapes characters like ``:`` and ``=`` with a backslash (``tc.host=tcp\\://...``).
+    """
+    line = line.strip()
+    if not line or line[0] in "#!":
+        return None
+    escaped = False
+    for i, char in enumerate(line):
+        if escaped:
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif char == "=":
+            return _unescape_properties_value(line[:i].strip()), _unescape_properties_value(line[i + 1 :].strip())
+    return None
+
+
 def read_tc_properties() -> dict[str, str]:
     """
     Read the .testcontainers.properties for settings. (see the Java implementation for details)
@@ -79,8 +108,9 @@ def read_tc_properties() -> dict[str, str]:
 
     for file in tc_files:
         with open(file) as contents:
-            tuples = [line.split("=") for line in contents.readlines() if "=" in line]
-            settings = {**settings, **{item[0].strip(): item[1].strip() for item in tuples}}
+            for line in contents:
+                if (item := _parse_properties_line(line)) is not None:
+                    settings[item[0]] = item[1]
     return settings
 
 
