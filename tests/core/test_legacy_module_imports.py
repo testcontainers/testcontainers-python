@@ -52,6 +52,12 @@ MODULES = {
     "weaviate": ["WeaviateContainer"],
 }
 
+# Legacy modules whose replacement has a different name
+RENAMED_MODULES = {
+    "influxdb1": "influxdb",
+    "influxdb2": "influxdb",
+}
+
 
 def _fresh_import(mod: str):
     full_name = f"testcontainers.{mod}"
@@ -61,7 +67,8 @@ def _fresh_import(mod: str):
 
 @pytest.mark.parametrize("mod,symbols", MODULES.items(), ids=MODULES.keys())
 def test_deprecation_warning(mod, symbols):
-    with pytest.warns(DeprecationWarning, match=f"testcontainers.community.{mod}"):
+    replacement = f"testcontainers.community.{RENAMED_MODULES.get(mod, mod)}"
+    with pytest.warns(DeprecationWarning, match=f"use {replacement} instead"):
         _fresh_import(mod)
 
 
