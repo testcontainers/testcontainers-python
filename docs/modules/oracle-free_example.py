@@ -1,16 +1,16 @@
 import oracledb
 
-from testcontainers.oracle_free import OracleFreeContainer
+from testcontainers.community.oracle import OracleDbContainer
 
 
 def basic_example():
-    with OracleFreeContainer() as oracle:
+    with OracleDbContainer() as oracle:
         # Get connection parameters
         host = oracle.get_container_host_ip()
         port = oracle.get_exposed_port(oracle.port)
-        username = oracle.username
-        password = oracle.password
-        service_name = oracle.service_name
+        username = oracle.username or "system"
+        password = oracle.password or oracle.oracle_password
+        service_name = oracle.dbname or "FREEPDB1"
 
         # Create connection string
         dsn = f"{host}:{port}/{service_name}"
