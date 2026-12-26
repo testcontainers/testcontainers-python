@@ -5,7 +5,7 @@ from testcontainers.community.influxdb import (
 )
 
 warnings.warn(
-    "testcontainers.influxdb2 is deprecated, use testcontainers.community.influxdb2 instead",
+    "testcontainers.influxdb2 is deprecated, use testcontainers.community.influxdb instead",
     DeprecationWarning,
     stacklevel=2,
 )

@@ -28,10 +28,10 @@ class InfluxDb1Container(InfluxDbContainer):
 
         .. doctest::
 
-            >>> from testcontainers.community.influxdb1 import InfluxDbContainer
+            >>> from testcontainers.community.influxdb import InfluxDb1Container
 
-            >>> with InfluxDbContainer() as influxdb:
-            ...    version = influxdb.get_version()
+            >>> with InfluxDb1Container() as influxdb:
+            ...    version = influxdb.get_influxdb_version()
     """
 
     def __init__(
