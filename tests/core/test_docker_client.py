@@ -28,6 +28,27 @@ def _expected_from_env_kwargs(**kwargs: Any) -> dict[str, Any]:
     return kwargs
 
 
+@pytest.mark.parametrize(
+    "host,expected",
+    [
+        ("::1", "32769"),
+        ("127.0.0.1", "32768"),
+        ("docker.example", "32768"),
+        ("::2", "32770"),
+    ],
+)
+def test_port_selects_binding_for_host_address_family(host: str, expected: str) -> None:
+    with patch("testcontainers.core.docker_client.docker"):
+        client = DockerClient()
+        client.client.api.port.return_value = [
+            {"HostIp": "0.0.0.0", "HostPort": "32768"},
+            {"HostIp": "::", "HostPort": "32769"},
+            {"HostIp": "::2", "HostPort": "32770"},
+        ]
+        with patch.object(client, "host", return_value=host):
+            assert client.port("container", 5432) == expected
+
+
 def test_docker_client_from_env():
     test_kwargs = {"test_kw": "test_value"}
     mock_docker = MagicMock(spec=docker)

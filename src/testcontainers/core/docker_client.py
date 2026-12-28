@@ -370,6 +370,18 @@ class DockerClient:
         port_mappings = self.client.api.port(container_id, port)
         if not port_mappings:
             raise ConnectionError(f"Port mapping for container {container_id} and port {port} is not available")
+        # Docker can publish a different port for each address family.
+        if len(port_mappings) > 1:
+            try:
+                host = ipaddress.ip_address(self.host())
+            except ValueError:
+                pass  # Preserve Docker's ordering for hostnames without resolving DNS.
+            else:
+                wildcard = "::" if host.version == 6 else "0.0.0.0"
+                for address in (str(host), wildcard):
+                    for mapping in port_mappings:
+                        if mapping.get("HostIp") == address:
+                            return cast("str", mapping["HostPort"])
         return cast("str", port_mappings[0]["HostPort"])
 
     def get_container(self, container_id: str) -> dict[str, Any]:
