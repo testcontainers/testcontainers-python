@@ -5,7 +5,7 @@ import pika
 from typing_extensions import Self
 
 from testcontainers.core.container import DockerContainer
-from testcontainers.core.waiting_utils import wait_container_is_ready
+from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
 
 class RabbitMqContainer(DockerContainer):
@@ -55,14 +55,7 @@ class RabbitMqContainer(DockerContainer):
         self.with_env("RABBITMQ_DEFAULT_PASS", self.password)
         self.with_env("RABBITMQ_DEFAULT_VHOST", self.vhost)
 
-    @wait_container_is_ready(pika.exceptions.IncompatibleProtocolError, pika.exceptions.AMQPConnectionError)
-    def readiness_probe(self) -> bool:
-        """Test if the RabbitMQ broker is ready."""
-        connection = pika.BlockingConnection(self.get_connection_params())
-        if connection.is_open:
-            connection.close()
-            return self
-        raise RuntimeError("Could not open connection to RabbitMQ broker.")
+        self.waiting_for(LogMessageWaitStrategy("Server startup complete"))
 
     def get_connection_params(self) -> pika.ConnectionParameters:
         """
@@ -82,5 +75,4 @@ class RabbitMqContainer(DockerContainer):
     def start(self) -> Self:
         """Start the test container."""
         super().start()
-        self.readiness_probe()
         return self
