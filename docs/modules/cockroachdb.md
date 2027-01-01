@@ -11,7 +11,7 @@ The Testcontainers module for CockroachDB.
 Please run the following command to add the CockroachDB module to your python dependencies:
 
 ```bash
-pip install testcontainers[cockroachdb] sqlalchemy psycopg2
+pip install testcontainers[cockroachdb] sqlalchemy sqlalchemy-cockroachdb psycopg2-binary pandas
 ```
 
 ## Usage example
