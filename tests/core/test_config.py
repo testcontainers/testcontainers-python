@@ -27,6 +27,25 @@ def test_read_tc_properties(monkeypatch: pytest.MonkeyPatch) -> None:
         assert config.tc_properties == {"tc.host": "some_value"}
 
 
+def test_read_tc_properties_preserves_equals_and_skips_comments(monkeypatch: pytest.MonkeyPatch) -> None:
+    with tempfile.TemporaryDirectory() as tmpdirname:
+        file = f"{tmpdirname}/{TC_FILE}"
+        with open(file, "w") as f:
+            f.write("# tc.host=commented-out\n")
+            f.write("! ryuk.disabled=true\n")
+            f.write("\n")
+            f.write("tc.host=tcp://example.test:2375?token=a=b\n")
+            f.write("ryuk.disabled=false\n")
+
+        monkeypatch.setattr("testcontainers.core.config.TC_GLOBAL", file)
+
+        config = TCC()
+        assert config.tc_properties == {
+            "tc.host": "tcp://example.test:2375?token=a=b",
+            "ryuk.disabled": "false",
+        }
+
+
 def test_hub_image_name_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     Ensure that the hub_image_name_prefix configuration variable can be read from the environment
