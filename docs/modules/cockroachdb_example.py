@@ -2,11 +2,11 @@ import pandas as pd
 import sqlalchemy
 from sqlalchemy import text
 
-from testcontainers.community.cockroachdb import CockroachContainer
+from testcontainers.community.cockroachdb import CockroachDBContainer
 
 
 def basic_example():
-    with CockroachContainer() as cockroach:
+    with CockroachDBContainer() as cockroach:
         # Get connection URL
         connection_url = cockroach.get_connection_url()
 
