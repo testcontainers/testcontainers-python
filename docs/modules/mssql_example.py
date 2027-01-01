@@ -1,16 +1,16 @@
 import pymssql
 
-from testcontainers.community.mssql import MsSqlContainer
+from testcontainers.community.mssql import SqlServerContainer
 
 
 def basic_example():
-    with MsSqlContainer() as mssql:
+    with SqlServerContainer() as mssql:
         # Get connection parameters
         host = mssql.get_container_host_ip()
         port = mssql.get_exposed_port(mssql.port)
         username = mssql.username
         password = mssql.password
-        database = mssql.database
+        database = mssql.dbname
 
         # Connect to MSSQL
         connection = pymssql.connect(server=host, port=port, user=username, password=password, database=database)
