@@ -79,8 +79,12 @@ def read_tc_properties() -> dict[str, str]:
 
     for file in tc_files:
         with open(file) as contents:
-            tuples = [line.split("=") for line in contents.readlines() if "=" in line]
-            settings = {**settings, **{item[0].strip(): item[1].strip() for item in tuples}}
+            for line in contents:
+                stripped = line.strip()
+                if not stripped or stripped.startswith(("#", "!")) or "=" not in stripped:
+                    continue
+                key, value = stripped.split("=", 1)
+                settings[key.strip()] = value.strip()
     return settings
 
 
